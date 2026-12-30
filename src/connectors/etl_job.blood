@@ -1,0 +1,50 @@
+namespace automate
+
+const REGISTRATION_VERSION: i64 = 1
+const MAX_PROGRAM_BYTES: u64 = 268_435_456
+
+pub struct EtlJob {
+    pub handle: str
+    pub directory: str
+    pub job_sha256: str
+    pub run_id: str
+    pub attempt_id: str
+}
+
+fn load_etl_job(target: EtlTarget, call: ActionCall)
+    -> EtlJob needs { std.sys.Fs } fails { Refusal } {
+    let value = call.inputs.lookup("job") ?? .Null
+    let .Text(handle) = value else { fail refusal("E_JOB_HANDLE", "job") }
+    if !is_valid_name(handle) { fail refusal("E_JOB_HANDLE", "job") }
+
+    let path = "${target.jobs_directory}/$handle.json"
+    let registration = parse_object(read_report_file(path, "E_JOB_UNKNOWN")?)?
+    if number_member(registration, "version")? != REGISTRATION_VERSION {
+        fail refusal("E_JOB_UNKNOWN", "version")
+    }
+    let directory = text_member(registration, "directory")?
+    if !directory.starts_with("/") { fail refusal("E_JOB_UNKNOWN", "directory") }
+    read_job(handle, directory, text_member(registration, "job_sha256")?)?
+}
+
+fn read_job(handle: str, directory: str, job_sha256: str)
+    -> EtlJob needs { std.sys.Fs } fails { Refusal } {
+    let text = read_report_file("$directory/job.json", "E_JOB_UNKNOWN")?
+    if digest_text(text) != job_sha256 { fail refusal("E_JOB_CHANGED", "job") }
+
+    let job = parse_object(text)?
+    let declared = text_member(job, "directory")?
+    if declared != "." && declared != directory { fail refusal("E_JOB_UNKNOWN", "directory") }
+    EtlJob {
+        handle: handle.clone(), directory: directory.clone(), job_sha256: job_sha256.clone(),
+        run_id: text_member(job, "run_id")?, attempt_id: text_member(job, "attempt_id")?
+    }
+}
+
+fn check_program(target: EtlTarget) needs { std.sys.Fs } fails { Refusal } {
+    let loaded = try read_bounded_bytes(target.program, MAX_PROGRAM_BYTES)
+    let .Ok(bytes) = move loaded else { fail refusal("E_BINARY_DIGEST", "program") }
+    if hex_digest(bytes.view_of()) != target.program_sha256 {
+        fail refusal("E_BINARY_DIGEST", "program")
+    }
+}

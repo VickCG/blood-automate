@@ -36,3 +36,21 @@ fn local_record() -> Action {
         is_async: false, can_lookup: true, connection: "local", poll_seconds: 0
     }
 }
+
+fn etl_action(name: str, target: EtlTarget, connection: str) -> Action {
+    let job = FieldSpec { name: "job", kind: .Text, allowed: [] }
+    let outputs: Vec<FieldSpec> = [
+        text_field("quality_status", ["pass", "hold"]), text_field("manifest_handle", []),
+        text_field("manifest_sha256", []), text_field("run_id", []),
+        text_field("attempt_id", []),
+        FieldSpec { name: "rejected_rows", kind: .Integer, allowed: [] }
+    ]
+    Action {
+        name: name.clone(), connector: .BloodEtl(EtlTarget {
+            program: target.program.clone(), program_sha256: target.program_sha256.clone(),
+            jobs_directory: target.jobs_directory.clone()
+        }),
+        inputs: [move job], outputs: move outputs, is_async: false, can_lookup: true,
+        connection: connection.clone(), poll_seconds: 0
+    }
+}

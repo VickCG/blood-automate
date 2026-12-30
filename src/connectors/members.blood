@@ -1,0 +1,37 @@
+namespace automate
+
+const MAX_REPORT_BYTES: u64 = 65_536
+
+fn parse_object(text: str) -> std.json.Value fails { Refusal } {
+    let parsed = try std.json.Value.parse(text)
+    let .Ok(document) = move parsed else { fail refusal("E_DELIVERY_REPORT", "json") }
+    document
+}
+
+fn member(document: std.json.Value, name: str) -> std.json.Value fails { Refusal } {
+    try {
+        std.json.Value.get(document, name)?
+    } catch {
+        std.NotFound => { fail refusal("E_DELIVERY_REPORT", name) },
+    }
+}
+
+fn text_member(document: std.json.Value, name: str) -> str fails { Refusal } {
+    let value = member(document, name)?
+    let .Str { value: text } = value else { fail refusal("E_DELIVERY_REPORT", name) }
+    text.clone()
+}
+
+fn number_member(document: std.json.Value, name: str) -> i64 fails { Refusal } {
+    let value = member(document, name)?
+    let .Some(number) = value.as_i64() else { fail refusal("E_DELIVERY_REPORT", name) }
+    number
+}
+
+fn read_report_file(path: str, code: str) -> str needs { std.sys.Fs } fails { Refusal } {
+    try {
+        read_bounded_text(path, MAX_REPORT_BYTES)?
+    } catch {
+        Refusal { .. } => { fail refusal(code, "file") },
+    }
+}

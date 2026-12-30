@@ -67,6 +67,13 @@ class WorkflowTest(unittest.TestCase):
         self.assertEqual(["observe", "eligible", "held"], body["order"])
         self.assertRegex(body["digest"], r"^[0-9a-f]{64}$")
 
+    def test_compiles_the_delivery_example_against_its_registry(self):
+        example = ROOT / "examples/delivery_quality"
+        result = invoke("validate", example / "workflow.yaml", "--actions",
+                        example / "actions.yaml")
+        self.assertEqual(0, result.returncode, result.stdout + result.stderr)
+        self.assertEqual(["process", "eligible", "held"], report(result)["order"])
+
     def test_orders_ties_by_declaration(self):
         diamond = plan(step("join", ["right", "left"]), step("right", ["start"]),
                        step("left", ["start"]), step("start"), step("alone"))

@@ -1,0 +1,74 @@
+namespace automate
+
+const COMPATIBLE_CONTRACT: str = "1."
+
+struct Publication {
+    manifest_sha256: str
+    quality_status: str
+    rejected: i64
+}
+
+fn read_publication(job: EtlJob, stdout: str) -> Publication fails { Refusal } {
+    let report = parse_object(stdout)?
+    require_text(report, "run_id", job.run_id)?
+    require_text(report, "attempt_id", job.attempt_id)?
+    require_text(report, "state", "published")?
+    Publication {
+        manifest_sha256: text_member(report, "manifest_sha256")?,
+        quality_status: text_member(report, "quality_status")?,
+        rejected: number_member(member(report, "counts")?, "rejected")?
+    }
+}
+
+fn require_text(document: std.json.Value, name: str, expected: str) fails { Refusal } {
+    if text_member(document, name)? != expected { fail refusal("E_DELIVERY_IDENTITY", name) }
+}
+
+fn verify_delivery(job: EtlJob, stdout: str)
+    -> ActionReply needs { std.sys.Fs } fails { Refusal } {
+    let publication = read_publication(job, stdout)?
+    let path = "${job.directory}/delivery/manifest.json"
+    let text = read_report_file(path, "E_DELIVERY_MANIFEST")?
+    if digest_text(text) != publication.manifest_sha256 {
+        fail refusal("E_DELIVERY_DIGEST", "manifest")
+    }
+    check_manifest(job, parse_object(text)?, publication)?
+    delivered(job, publication)
+}
+
+fn check_manifest(job: EtlJob, manifest: std.json.Value, publication: Publication)
+    needs { std.sys.Fs } fails { Refusal } {
+    if !text_member(manifest, "contract_version")?.starts_with(COMPATIBLE_CONTRACT) {
+        fail refusal("E_DELIVERY_CONTRACT", "contract_version")
+    }
+    require_text(manifest, "run_id", job.run_id)?
+    require_text(manifest, "attempt_id", job.attempt_id)?
+    require_text(manifest, "job_sha256", job.job_sha256)?
+    require_text(manifest, "completion", "complete")?
+    check_quality(job, member(member(manifest, "files")?, "quality")?, publication)?
+}
+
+fn check_quality(job: EtlJob, listed: std.json.Value, publication: Publication)
+    needs { std.sys.Fs } fails { Refusal } {
+    let path = "${job.directory}/delivery/quality.json"
+    let text = read_report_file(path, "E_DELIVERY_MANIFEST")?
+    if digest_text(text) != text_member(listed, "sha256")? {
+        fail refusal("E_DELIVERY_DIGEST", "quality")
+    }
+    let status = text_member(parse_object(text)?, "status")?
+    let is_known = status == "pass" || status == "hold"
+    if !is_known || status != publication.quality_status {
+        fail refusal("E_DELIVERY_QUALITY", "status")
+    }
+}
+
+fn delivered(job: EtlJob, publication: Publication) -> ActionReply {
+    let outputs: Map<str, Scalar> = Map.new()
+    outputs.insert("quality_status", .Text(publication.quality_status.clone()))
+    outputs.insert("manifest_handle", .Text(job.handle.clone()))
+    outputs.insert("manifest_sha256", .Text(publication.manifest_sha256.clone()))
+    outputs.insert("run_id", .Text(job.run_id.clone()))
+    outputs.insert("attempt_id", .Text(job.attempt_id.clone()))
+    outputs.insert("rejected_rows", .Number(publication.rejected))
+    ActionReply { verdict: .Succeeded, outputs: move outputs, handle: "", code: "" }
+}

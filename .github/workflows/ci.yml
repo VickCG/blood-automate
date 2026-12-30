@@ -32,5 +32,20 @@ jobs:
       - run: python3 tests/validate_test.py ./blood-automate
       - run: python3 tests/run_test.py ./blood-automate
       - run: python3 tests/recovery_test.py ./blood-automate
+      - run: python3 tests/etl_test.py ./blood-automate
       - run: command -v strace || (sudo apt-get update && sudo apt-get install -y strace)
       - run: python3 tests/fault_test.py ./blood-automate
+      - name: Fetch the supported Blood ETL build
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          repository: VickCG/blood-etl
+          ref: f50fe21995012e99ed5b2cf0a3601612e9825677
+          path: engine
+          persist-credentials: false
+      - name: Build Blood ETL outside this checkout
+        run: |
+          mv engine "$RUNNER_TEMP/engine"
+          cd "$RUNNER_TEMP/engine"
+          blood pkg fetch
+          blood build --release -o "$RUNNER_TEMP/blood-etl"
+      - run: python3 tests/delivery_real_test.py ./blood-automate "$RUNNER_TEMP/blood-etl"

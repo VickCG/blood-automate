@@ -21,7 +21,7 @@ actions:
 | Field | Rule |
 | --- | --- |
 | `name` | A name, unique in the registry. `local.record` is built in and cannot be redefined |
-| `connector` | `tool` |
+| `connector` | `tool`, or [`blood_etl`](blood-etl.md) with its own fields |
 | `program` | An absolute path, run without a shell |
 | `arguments` | At most 32 fixed strings |
 | `mode` | `sync` (default) or `async`. Only an `async` action may answer `accepted` |
