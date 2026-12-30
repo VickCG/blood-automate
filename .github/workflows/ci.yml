@@ -42,7 +42,7 @@ jobs:
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           repository: VickCG/blood-etl
-          ref: 9cb4cbdc66a737f5eebb06e7707ea378d44567bc
+          ref: d0467a438fcbe030f6da50332983cea7cae15fbc
           path: engine
           persist-credentials: false
       - name: Build Blood ETL outside this checkout
