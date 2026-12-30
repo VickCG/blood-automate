@@ -1,6 +1,6 @@
 # Blood ETL deliveries
 
-The `blood_etl` connector drives the [file delivery commands](https://github.com/VickCG/blood-etl/blob/main/docs/file-exchange.md) of an installed Blood ETL executable. It uses `bundle-check`, `bundle-status` and `bundle` and nothing else: no source is imported, no private checkpoint is read and the engine works without Blood ETL when no action uses it. Contract 1.x is supported and tested against blood-etl commit f50fe21. Version 2 processing policies are not.
+The `blood_etl` connector drives the [file delivery commands](https://github.com/VickCG/blood-etl/blob/main/docs/file-exchange.md) of an installed Blood ETL executable. It uses `bundle-check`, `bundle-status` and `bundle` and nothing else: no source is imported, no private checkpoint is read and the engine works without Blood ETL when no action uses it. Contract 1.x is supported and tested against blood-etl commit 9cb4cbd. Version 2 processing policies are not supported: a version 2 job or delivery ends the step with `E_UNSUPPORTED` before anything is imported.
 
 ## Register
 

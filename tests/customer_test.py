@@ -14,8 +14,12 @@ FAKE_CUSTOMER = ROOT / "tests" / "fake_customer.py"
 
 
 class CustomerScenario(DeliveryScenario):
+    def engine_program(self):
+        return self.program
+
     def setUp(self):
         super().setUp()
+        self.program = self.engine_program()
         registry = (ROOT / "examples/customer_import/actions.yaml").read_text()
         arguments = json.dumps([str(FAKE_CUSTOMER), str(self.home)])
         registry = registry.replace("program: /opt/customer/actions",
@@ -31,7 +35,9 @@ class CustomerScenario(DeliveryScenario):
             "allowed": True, "crawls": {}, "crawl_polls": 1, "crawl_outcome": "complete",
             "prepared": {}, "deliveries": {}, "reviews": {}, "decisions": {}, "receipts": {},
             "publications": [], "notices": {}, "notice_failures": 0, "revision": 3,
-            "next_quality": "pass", "lose_reply_of": "", "unresolved": "", "calls": []})
+            "next_quality": "pass", "lose_reply_of": "", "unresolved": "", "calls": [],
+            "crash_before_commit": "", "commits": 0, "canonical": {}, "sources": {},
+            "verifies_parts": False, "engine": str(self.program)})
         self.period("p1")
 
     def period(self, name):

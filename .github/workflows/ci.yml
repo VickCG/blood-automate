@@ -42,7 +42,7 @@ jobs:
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           repository: VickCG/blood-etl
-          ref: f50fe21995012e99ed5b2cf0a3601612e9825677
+          ref: 9cb4cbdc66a737f5eebb06e7707ea378d44567bc
           path: engine
           persist-credentials: false
       - name: Build Blood ETL outside this checkout
@@ -52,3 +52,4 @@ jobs:
           blood pkg fetch
           blood build --release -o "$RUNNER_TEMP/blood-etl"
       - run: python3 tests/delivery_real_test.py ./blood-automate "$RUNNER_TEMP/blood-etl"
+      - run: python3 tests/customer_real_delivery_test.py ./blood-automate "$RUNNER_TEMP/blood-etl"

@@ -33,9 +33,10 @@ python3 tests/serve_test.py ./blood-automate
 python3 tests/inspect_test.py ./blood-automate
 python3 tests/fault_test.py ./blood-automate
 python3 tests/delivery_real_test.py ./blood-automate /path/to/blood-etl
+python3 tests/customer_real_delivery_test.py ./blood-automate /path/to/blood-etl
 ~~~
 
-Integration tests start only processes of their own and write under a temporary directory. The fault injection test needs `strace` and permission to trace its own children. The last test needs a Blood ETL executable built from the commit that CI pins. Report failures, skips, compatibility and remaining risks.
+Integration tests start only processes of their own and write under a temporary directory. The fault injection test needs `strace` and permission to trace its own children. The last two tests need a Blood ETL executable built from the commit that CI pins. The customer application in the last one is simulated. Report failures, skips, compatibility and remaining risks.
 
 ## Rule parity
 
