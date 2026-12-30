@@ -1,0 +1,244 @@
+{
+ "kernel": "6.8.0-155-generic",
+ "cpus": 2,
+ "workers": 3,
+ "seeds": [
+  {
+   "seed": 13,
+   "rounds": 100,
+   "runs": {
+    "succeeded": 39
+   },
+   "occurrences": {
+    "skipped_overlap": 66,
+    "started": 39
+   },
+   "effects": 61,
+   "repeated_effects": 0,
+   "succeeded_steps": 61,
+   "succeeded_without_effect": 0,
+   "effects_without_step": 0,
+   "started_without_run": 0,
+   "processes_left": 0,
+   "events": {
+    "approve": 15,
+    "bad_configuration": 23,
+    "kill_scheduler": 8,
+    "kill_worker": 14,
+    "kill_worker_none_running": 7,
+    "second_scheduler": 12,
+    "stop": 9,
+    "withdraw": 12
+   },
+   "failed_checks": [],
+   "unfinished_runs": 0
+  },
+  {
+   "seed": 3,
+   "rounds": 100,
+   "runs": {
+    "succeeded": 55
+   },
+   "occurrences": {
+    "skipped_overlap": 31,
+    "started": 55
+   },
+   "effects": 71,
+   "repeated_effects": 0,
+   "succeeded_steps": 71,
+   "succeeded_without_effect": 0,
+   "effects_without_step": 0,
+   "started_without_run": 0,
+   "processes_left": 0,
+   "events": {
+    "approve": 15,
+    "bad_configuration": 11,
+    "kill_scheduler": 13,
+    "kill_worker": 11,
+    "kill_worker_none_running": 1,
+    "second_scheduler": 15,
+    "stop": 13,
+    "withdraw": 21
+   },
+   "failed_checks": [],
+   "unfinished_runs": 0
+  },
+  {
+   "seed": 19,
+   "rounds": 100,
+   "runs": {
+    "succeeded": 56
+   },
+   "occurrences": {
+    "skipped_overlap": 28,
+    "started": 56
+   },
+   "effects": 80,
+   "repeated_effects": 0,
+   "succeeded_steps": 80,
+   "succeeded_without_effect": 0,
+   "effects_without_step": 0,
+   "started_without_run": 0,
+   "processes_left": 0,
+   "events": {
+    "approve": 25,
+    "bad_configuration": 15,
+    "kill_scheduler": 22,
+    "kill_worker": 10,
+    "second_scheduler": 6,
+    "stop": 12,
+    "withdraw": 10
+   },
+   "failed_checks": [],
+   "unfinished_runs": 0
+  },
+  {
+   "seed": 20,
+   "rounds": 100,
+   "runs": {
+    "succeeded": 50
+   },
+   "occurrences": {
+    "skipped_overlap": 40,
+    "started": 50
+   },
+   "effects": 66,
+   "repeated_effects": 0,
+   "succeeded_steps": 66,
+   "succeeded_without_effect": 0,
+   "effects_without_step": 0,
+   "started_without_run": 0,
+   "processes_left": 0,
+   "events": {
+    "approve": 9,
+    "bad_configuration": 14,
+    "kill_scheduler": 20,
+    "kill_worker": 16,
+    "kill_worker_none_running": 2,
+    "second_scheduler": 14,
+    "stop": 12,
+    "withdraw": 13
+   },
+   "failed_checks": [],
+   "unfinished_runs": 0
+  },
+  {
+   "seed": 21,
+   "rounds": 100,
+   "runs": {
+    "succeeded": 49
+   },
+   "occurrences": {
+    "skipped_overlap": 41,
+    "started": 49
+   },
+   "effects": 67,
+   "repeated_effects": 0,
+   "succeeded_steps": 67,
+   "succeeded_without_effect": 0,
+   "effects_without_step": 0,
+   "started_without_run": 0,
+   "processes_left": 0,
+   "events": {
+    "approve": 18,
+    "bad_configuration": 15,
+    "kill_scheduler": 12,
+    "kill_worker": 18,
+    "kill_worker_none_running": 2,
+    "second_scheduler": 10,
+    "stop": 12,
+    "withdraw": 13
+   },
+   "failed_checks": [],
+   "unfinished_runs": 0
+  },
+  {
+   "seed": 22,
+   "rounds": 100,
+   "runs": {
+    "succeeded": 52
+   },
+   "occurrences": {
+    "skipped_overlap": 31,
+    "started": 52
+   },
+   "effects": 70,
+   "repeated_effects": 0,
+   "succeeded_steps": 70,
+   "succeeded_without_effect": 0,
+   "effects_without_step": 0,
+   "started_without_run": 0,
+   "processes_left": 0,
+   "events": {
+    "approve": 19,
+    "bad_configuration": 14,
+    "kill_scheduler": 19,
+    "kill_worker": 12,
+    "second_scheduler": 8,
+    "stop": 11,
+    "withdraw": 17
+   },
+   "failed_checks": [],
+   "unfinished_runs": 0
+  },
+  {
+   "seed": 23,
+   "rounds": 100,
+   "runs": {
+    "succeeded": 56
+   },
+   "occurrences": {
+    "skipped_overlap": 33,
+    "started": 56
+   },
+   "effects": 76,
+   "repeated_effects": 0,
+   "succeeded_steps": 76,
+   "succeeded_without_effect": 0,
+   "effects_without_step": 0,
+   "started_without_run": 0,
+   "processes_left": 0,
+   "events": {
+    "approve": 11,
+    "bad_configuration": 16,
+    "kill_scheduler": 16,
+    "kill_worker": 9,
+    "kill_worker_none_running": 1,
+    "second_scheduler": 13,
+    "stop": 20,
+    "withdraw": 14
+   },
+   "failed_checks": [],
+   "unfinished_runs": 0
+  },
+  {
+   "seed": 24,
+   "rounds": 100,
+   "runs": {
+    "succeeded": 62
+   },
+   "occurrences": {
+    "skipped_overlap": 31,
+    "started": 62
+   },
+   "effects": 88,
+   "repeated_effects": 0,
+   "succeeded_steps": 88,
+   "succeeded_without_effect": 0,
+   "effects_without_step": 0,
+   "started_without_run": 0,
+   "processes_left": 0,
+   "events": {
+    "approve": 16,
+    "bad_configuration": 10,
+    "kill_scheduler": 15,
+    "kill_worker": 10,
+    "second_scheduler": 19,
+    "stop": 18,
+    "withdraw": 12
+   },
+   "failed_checks": [],
+   "unfinished_runs": 0
+  }
+ ]
+}
