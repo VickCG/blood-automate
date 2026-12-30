@@ -1,6 +1,6 @@
 # Platform survey and dependency decisions
 
-Surveyed on 2026-12-30 against Blood 0.0.25 (release archive for Linux x86-64) on Ubuntu 24.04, kernel 6.8, Clang 18.1.3. Official packages are pinned by `package.lock` to `anomalyco/blood` commit `427981f4d5a53da52eaa1f70b75170bd23c2de46`, tag `v0.0.25`.
+Surveyed on 2026-12-30 against Blood 0.0.25 (release archive for Linux x86-64) on Ubuntu 24.04, kernel 6.8, Clang 18.1.3. Official packages are pinned by `package.lock` to `anomalyco/blood` commit `c3b7430d145ebedb7248e0b92a86780d14c8c211`, tag `v0.0.28`. The behavior below was observed with 0.0.25.
 
 ## Selected
 
