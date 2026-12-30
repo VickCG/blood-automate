@@ -68,7 +68,7 @@ After downtime, or when the host clock jumps forward, at most one run starts: fo
 
 A long synchronous step occupies a worker until it ends. An asynchronous action does not: its child exits between polls. Raise `--workers` only after checking the memory of the workers and of the programs they start. Runs are offered to workers in the order in which they last made progress.
 
-A run that another process is executing is left alone. A child that fails, for example with `E_ADAPTER_DRIFT` after a registry change, leaves its message on standard error and the run is offered again after 30 seconds.
+A run whose last result was saved just before a crash is given to a child that only records the run's status; it repeats nothing. A run that another process is executing is left alone. A child that fails, for example with `E_ADAPTER_DRIFT` after a registry change, leaves its message on standard error and the run is offered again after 30 seconds.
 
 A run that needs attention is never retried by `serve`. Use [`resume`](running.md).
 

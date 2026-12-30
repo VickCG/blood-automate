@@ -179,6 +179,18 @@ class PickUpTest(ServeScenario):
         self.stop(process)
         self.assertEqual(["perform", "poll", "poll"], self.operations())
 
+    def test_a_result_committed_just_before_a_crash_is_published(self):
+        self.script(perform=[DONE])
+        run_id = self.finish(self.start(), "succeeded")["run_id"]
+        connection = sqlite3.connect(self.state / "state.db")
+        connection.execute("UPDATE runs SET status = 'running', wake_ms = 0")
+        connection.commit()
+        connection.close()
+        process = self.serve_manual()
+        self.wait_for(lambda: self.has_status(run_id, "succeeded"))
+        self.stop(process)
+        self.assertEqual(["perform"], self.operations())
+
     def test_an_old_run_keeps_its_definition_while_a_new_one_is_served(self):
         run_id = self.waiting_run()
         self.define(step("send"), step("again", needs=["send"]))

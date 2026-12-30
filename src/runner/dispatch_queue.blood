@@ -3,6 +3,7 @@ namespace automate
 const DEFAULT_CONNECTION_LIMIT: u64 = 1
 const REST_AFTER_FAILURE_MS: u64 = 30_000
 const REST_AFTER_SUCCESS_MS: u64 = 200
+const PUBLISH_ONLY: str = "-"
 
 pub struct ServeSettings {
     pub program: str
@@ -76,8 +77,17 @@ fn run_connection(mut db: bsqlite.Database, session: Session, run: RunRecord)
     let .Some(workflow) = session.plans.lookup(key) else { return .Some("default") }
     let records = load_steps(mut db, run.run_id)?
     let readiness = Readiness { now_ms: now_ms(), is_cancelling: run.is_cancel_requested }
-    let .Some(step) = next_position(workflow, records, readiness) else { return .None }
+    let .Some(step) = next_position(workflow, records, readiness) else {
+        return unpublished_connection(records, run)
+    }
     .Some(step_connection(workflow, session.entries[position].catalog, step))
+}
+
+fn unpublished_connection(records: Vec<StepRecord>, run: RunRecord) -> Option<str> {
+    let statuses = [record.status for record in records]
+    let derived = derive_run_status(statuses, run.is_cancel_requested)
+    if run_status_name(derived) == run.status { return .None }
+    .Some(PUBLISH_ONLY)
 }
 
 fn plan_launch(mut db: bsqlite.Database, mut session: Session, run: RunRecord)
