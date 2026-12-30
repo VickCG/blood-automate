@@ -33,7 +33,7 @@ class DeliveryPathTest(RealCustomerScenario):
     def test_v1_01_a_repeated_start_publishes_once(self):
         self.source("p1", rows=50)
         body = self.finish(self.run_period("p1"), "succeeded")
-        again = self.finish(self.run_period("p1"), "succeeded")
+        again = self.finish(self.start_again("p1"), "succeeded")
         self.assertEqual(body["run_id"], again["run_id"])
         self.assertEqual((1, 1, FIRST_REVISION + 1, 1), self.effects())
         self.assertEqual(50, len(self.customer()["canonical"]))
@@ -99,7 +99,7 @@ class DeliveryPathTest(RealCustomerScenario):
         self.assertEqual((1, 1, FIRST_REVISION + 1, 1), self.effects())
         self.crash_at_import("lose_reply_of", "p2")
         self.assertEqual((2, 2, FIRST_REVISION + 2, 1), self.effects())
-        recovered = self.finish(self.run_period("p2"), "succeeded")
+        recovered = self.finish(self.start_again("p2"), "succeeded")
         self.assertEqual((2, 2, FIRST_REVISION + 2, 2), self.effects())
         self.assertEqual((2, 1), (self.imports(), self.imports("lookup")))
         steps = self.steps(recovered)
@@ -113,7 +113,7 @@ class DeliveryPathTest(RealCustomerScenario):
         self.source("p1", rows=30)
         self.crash_at_import("crash_before_commit")
         self.assertEqual((0, 0, FIRST_REVISION, 0), self.effects())
-        body = self.finish(self.run_period("p1"), "succeeded")
+        body = self.finish(self.start_again("p1"), "succeeded")
         self.assertEqual((1, 1, FIRST_REVISION + 1, 1), self.effects())
         self.assertEqual(["customer.import perform", "customer.import lookup",
                           "customer.import perform"], self.called("customer.import"))
@@ -123,7 +123,7 @@ class DeliveryPathTest(RealCustomerScenario):
         self.source("p1", rows=30)
         self.change(unresolved="customer.import")
         self.crash_at_import("lose_reply_of")
-        paused = self.finish(self.run_period("p1"), "needs_attention", 3)
+        paused = self.finish(self.start_again("p1"), "needs_attention", 3)
         self.assertEqual(["needs_attention", "pending"],
                          self.status_of(paused, "import_passed", "notify"))
         self.assertEqual((1, 1, FIRST_REVISION + 1, 0), self.effects())
@@ -179,7 +179,7 @@ class RefusalTest(RealCustomerScenario):
         self.assertFalse((self.delivery_of() / "manifest.json").exists(),
                          "the engine finished before it was stopped")
         self.assertEqual((0, 0), (self.customer()["commits"], self.imports()))
-        body = self.finish(self.run_period("p1"), "succeeded")
+        body = self.finish(self.start_again("p1"), "succeeded")
         process = self.steps(body)["process"]
         self.assertEqual((2, "attempt-01"), (process["attempt"], process["output"]["attempt_id"]))
         self.assertEqual((1, 1, FIRST_REVISION + 1, 1), self.effects())

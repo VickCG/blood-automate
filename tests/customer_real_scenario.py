@@ -31,6 +31,10 @@ class RealCustomerScenario(CustomerScenario):
         self.period(name)
         return self.start("--key", name, *extra)
 
+    def start_again(self, name, *extra):
+        """Repeat a start with the input already on disk, as a caller that retries does."""
+        return self.start("--key", name, *extra)
+
     def crash_at_import(self, member, name="p1"):
         self.change(**{member: "customer.import"})
         crashed = self.run_period(name, "--lease-seconds", "1")
