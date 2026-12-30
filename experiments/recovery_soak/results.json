@@ -4,22 +4,8 @@
  "workers": 3,
  "seeds": [
   {
-   "seed": 13,
    "rounds": 100,
-   "runs": {
-    "succeeded": 39
-   },
-   "occurrences": {
-    "skipped_overlap": 66,
-    "started": 39
-   },
-   "effects": 61,
-   "repeated_effects": 0,
-   "succeeded_steps": 61,
-   "succeeded_without_effect": 0,
-   "effects_without_step": 0,
-   "started_without_run": 0,
-   "processes_left": 0,
+   "seed": 13,
    "events": {
     "approve": 15,
     "bad_configuration": 23,
@@ -30,26 +16,28 @@
     "stop": 9,
     "withdraw": 12
    },
-   "failed_checks": [],
-   "unfinished_runs": 0
-  },
-  {
-   "seed": 3,
-   "rounds": 100,
    "runs": {
-    "succeeded": 55
+    "succeeded": 43
    },
    "occurrences": {
-    "skipped_overlap": 31,
-    "started": 55
+    "skipped_overlap": 60,
+    "started": 43
    },
-   "effects": 71,
+   "hold_codes": {},
+   "effects": 59,
    "repeated_effects": 0,
-   "succeeded_steps": 71,
+   "succeeded_steps": 59,
    "succeeded_without_effect": 0,
    "effects_without_step": 0,
+   "history_mismatches": 0,
    "started_without_run": 0,
    "processes_left": 0,
+   "unfinished": [],
+   "failed_checks": []
+  },
+  {
+   "rounds": 100,
+   "seed": 3,
    "events": {
     "approve": 15,
     "bad_configuration": 11,
@@ -60,26 +48,28 @@
     "stop": 13,
     "withdraw": 21
    },
-   "failed_checks": [],
-   "unfinished_runs": 0
-  },
-  {
-   "seed": 19,
-   "rounds": 100,
    "runs": {
-    "succeeded": 56
+    "succeeded": 54
    },
    "occurrences": {
-    "skipped_overlap": 28,
-    "started": 56
+    "skipped_overlap": 31,
+    "started": 54
    },
-   "effects": 80,
+   "hold_codes": {},
+   "effects": 70,
    "repeated_effects": 0,
-   "succeeded_steps": 80,
+   "succeeded_steps": 70,
    "succeeded_without_effect": 0,
    "effects_without_step": 0,
+   "history_mismatches": 0,
    "started_without_run": 0,
    "processes_left": 0,
+   "unfinished": [],
+   "failed_checks": []
+  },
+  {
+   "rounds": 100,
+   "seed": 19,
    "events": {
     "approve": 25,
     "bad_configuration": 15,
@@ -89,26 +79,28 @@
     "stop": 12,
     "withdraw": 10
    },
-   "failed_checks": [],
-   "unfinished_runs": 0
-  },
-  {
-   "seed": 20,
-   "rounds": 100,
    "runs": {
-    "succeeded": 50
+    "succeeded": 57
    },
    "occurrences": {
-    "skipped_overlap": 40,
-    "started": 50
+    "skipped_overlap": 27,
+    "started": 57
    },
-   "effects": 66,
+   "hold_codes": {},
+   "effects": 79,
    "repeated_effects": 0,
-   "succeeded_steps": 66,
+   "succeeded_steps": 79,
    "succeeded_without_effect": 0,
    "effects_without_step": 0,
+   "history_mismatches": 0,
    "started_without_run": 0,
    "processes_left": 0,
+   "unfinished": [],
+   "failed_checks": []
+  },
+  {
+   "rounds": 100,
+   "seed": 20,
    "events": {
     "approve": 9,
     "bad_configuration": 14,
@@ -119,26 +111,28 @@
     "stop": 12,
     "withdraw": 13
    },
-   "failed_checks": [],
-   "unfinished_runs": 0
-  },
-  {
-   "seed": 21,
-   "rounds": 100,
    "runs": {
-    "succeeded": 49
+    "succeeded": 50
    },
    "occurrences": {
-    "skipped_overlap": 41,
-    "started": 49
+    "skipped_overlap": 40,
+    "started": 50
    },
-   "effects": 67,
+   "hold_codes": {},
+   "effects": 62,
    "repeated_effects": 0,
-   "succeeded_steps": 67,
+   "succeeded_steps": 62,
    "succeeded_without_effect": 0,
    "effects_without_step": 0,
+   "history_mismatches": 0,
    "started_without_run": 0,
    "processes_left": 0,
+   "unfinished": [],
+   "failed_checks": []
+  },
+  {
+   "rounds": 100,
+   "seed": 21,
    "events": {
     "approve": 18,
     "bad_configuration": 15,
@@ -149,26 +143,28 @@
     "stop": 12,
     "withdraw": 13
    },
-   "failed_checks": [],
-   "unfinished_runs": 0
-  },
-  {
-   "seed": 22,
-   "rounds": 100,
    "runs": {
-    "succeeded": 52
+    "succeeded": 46
    },
    "occurrences": {
-    "skipped_overlap": 31,
-    "started": 52
+    "skipped_overlap": 44,
+    "started": 46
    },
-   "effects": 70,
+   "hold_codes": {},
+   "effects": 60,
    "repeated_effects": 0,
-   "succeeded_steps": 70,
+   "succeeded_steps": 60,
    "succeeded_without_effect": 0,
    "effects_without_step": 0,
+   "history_mismatches": 0,
    "started_without_run": 0,
    "processes_left": 0,
+   "unfinished": [],
+   "failed_checks": []
+  },
+  {
+   "rounds": 100,
+   "seed": 22,
    "events": {
     "approve": 19,
     "bad_configuration": 14,
@@ -178,26 +174,28 @@
     "stop": 11,
     "withdraw": 17
    },
-   "failed_checks": [],
-   "unfinished_runs": 0
-  },
-  {
-   "seed": 23,
-   "rounds": 100,
    "runs": {
-    "succeeded": 56
+    "succeeded": 51
    },
    "occurrences": {
     "skipped_overlap": 33,
-    "started": 56
+    "started": 51
    },
-   "effects": 76,
+   "hold_codes": {},
+   "effects": 71,
    "repeated_effects": 0,
-   "succeeded_steps": 76,
+   "succeeded_steps": 71,
    "succeeded_without_effect": 0,
    "effects_without_step": 0,
+   "history_mismatches": 0,
    "started_without_run": 0,
    "processes_left": 0,
+   "unfinished": [],
+   "failed_checks": []
+  },
+  {
+   "rounds": 100,
+   "seed": 23,
    "events": {
     "approve": 11,
     "bad_configuration": 16,
@@ -208,26 +206,28 @@
     "stop": 20,
     "withdraw": 14
    },
-   "failed_checks": [],
-   "unfinished_runs": 0
-  },
-  {
-   "seed": 24,
-   "rounds": 100,
    "runs": {
-    "succeeded": 62
+    "succeeded": 53
    },
    "occurrences": {
-    "skipped_overlap": 31,
-    "started": 62
+    "skipped_overlap": 33,
+    "started": 53
    },
-   "effects": 88,
+   "hold_codes": {},
+   "effects": 67,
    "repeated_effects": 0,
-   "succeeded_steps": 88,
+   "succeeded_steps": 67,
    "succeeded_without_effect": 0,
    "effects_without_step": 0,
+   "history_mismatches": 0,
    "started_without_run": 0,
    "processes_left": 0,
+   "unfinished": [],
+   "failed_checks": []
+  },
+  {
+   "rounds": 100,
+   "seed": 24,
    "events": {
     "approve": 16,
     "bad_configuration": 10,
@@ -237,8 +237,24 @@
     "stop": 18,
     "withdraw": 12
    },
-   "failed_checks": [],
-   "unfinished_runs": 0
+   "runs": {
+    "succeeded": 57
+   },
+   "occurrences": {
+    "skipped_overlap": 34,
+    "started": 57
+   },
+   "hold_codes": {},
+   "effects": 85,
+   "repeated_effects": 0,
+   "succeeded_steps": 85,
+   "succeeded_without_effect": 0,
+   "effects_without_step": 0,
+   "history_mismatches": 0,
+   "started_without_run": 0,
+   "processes_left": 0,
+   "unfinished": [],
+   "failed_checks": []
   }
  ]
 }

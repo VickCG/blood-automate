@@ -72,10 +72,22 @@ def plan(home, name, action, field):
                    "input": {field: {"from": "run", "field": "value"}}}]}))
 
 
+def delivered_files(attempt):
+    root = attempt / "delivery"
+    return {str(path.relative_to(root)): sha256(path.read_bytes())
+            for path in sorted(root.rglob("*")) if path.is_file()}
+
+
+def state_bytes(home):
+    state = home / "state"
+    return sum(path.stat().st_size for path in state.iterdir()) if state.exists() else 0
+
+
 def one_round(home, number):
     attempt = home / "attempts" / str(number)
     digest = make_attempt(attempt)
     direct = measure([ENGINE, "bundle", "job.json"], attempt)
+    expected = delivered_files(attempt)
     for path in sorted((attempt / "delivery").rglob("*"), reverse=True):
         path.unlink() if path.is_file() else path.rmdir()
     for path in sorted((attempt / "producer-state").rglob("*"), reverse=True):
@@ -85,10 +97,15 @@ def one_round(home, number):
         {"version": 1, "directory": str(attempt), "job_sha256": digest}))
     (home / "input.json").write_text(json.dumps({"value": handle}))
     common = ["--state", "state", "--input", "input.json"]
+    before = state_bytes(home)
     delivered = measure([BINARY, "run", "delivery.yaml", "--actions", "actions.yaml", *common,
                          "--key", handle], home)
+    added = state_bytes(home) - before
+    if not expected or delivered_files(attempt) != expected:
+        raise RuntimeError("the workflow did not deliver the files the engine delivers alone")
     local = measure([BINARY, "run", "local.yaml", *common, "--key", handle], home)
-    return {"engine_alone": direct, "workflow_with_engine": delivered, "workflow_local": local}
+    return {"engine_alone": direct, "workflow_with_engine": delivered, "workflow_local": local,
+            "state_bytes": added, "delivered_files": len(expected)}
 
 
 def summary(rounds, name):
@@ -108,7 +125,11 @@ def main():
             "kernel": platform.release(), "cpus": os.cpu_count(), "rows": ROWS,
             "repeats": REPEATS, "binary_bytes": Path(BINARY).stat().st_size,
             "load_before_report": os.getloadavg()[0],
-            **{name: summary(rounds, name) for name in rounds[0]}}, indent=2))
+            **{name: summary(rounds, name) for name in
+               ("engine_alone", "workflow_with_engine", "workflow_local")},
+            "identical_delivered_files": rounds[0]["delivered_files"],
+            "state_bytes_per_delivery_run": sum(r["state_bytes"] for r in rounds) // REPEATS},
+            indent=2))
 
 
 if __name__ == "__main__":

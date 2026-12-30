@@ -162,6 +162,15 @@ def stuck(home, query):
             for row in rows]
 
 
+def history_mismatches(query, steps):
+    recorded = collections.Counter(f"{run}.{name}" for run, name in query(
+        "SELECT run_id, step_id FROM events WHERE kind = 'step_succeeded'"))
+    succeeded = collections.Counter(
+        key for key, status in steps.items() if status == "succeeded")
+    empty = query("SELECT count(*) FROM steps WHERE status = 'succeeded' AND output = ''")[0][0]
+    return sum(((recorded - succeeded) + (succeeded - recorded)).values()) + empty
+
+
 def verify(home):
     connection = sqlite3.connect(home / "state" / "state.db")
     query = lambda sql: connection.execute(sql).fetchall()
@@ -180,6 +189,7 @@ def verify(home):
         "succeeded_without_effect": sum(1 for key, status in steps.items()
                                         if status == "succeeded" and key not in effects),
         "effects_without_step": sum(1 for key in effects if key not in steps),
+        "history_mismatches": history_mismatches(query, steps),
         "started_without_run": query(
             "SELECT count(*) FROM occurrences WHERE disposition = 'started' "
             "AND run_id NOT IN (SELECT run_id FROM runs)")[0][0],
@@ -200,7 +210,8 @@ def main():
         result = verify(home)
         failures = [name for name in ("repeated_effects", "succeeded_without_effect",
                                       "effects_without_step", "started_without_run",
-                                      "processes_left", "unfinished") if result[name]]
+                                      "history_mismatches", "processes_left",
+                                      "unfinished") if result[name]]
         print(json.dumps({"kernel": platform.release(), "rounds": ROUNDS, "seed": SEED,
                           "events": dict(sorted(seen.items())), **result,
                           "failed_checks": failures}, indent=2))
