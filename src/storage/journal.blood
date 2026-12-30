@@ -50,7 +50,7 @@ fn close_attempt(mut db: bsqlite.Database, attempt: Attempt, entry: Note)
 }
 
 priv fn fill_history(directory: str, events: u64)
-    -> str needs { std.sys.Fs } fails { bsqlite.Error, std.sys.IoError, Refusal } {
+    -> str needs { std.sys.Fs, std.sys.Clock } fails { bsqlite.Error, std.sys.IoError, Refusal } {
     let db = open_state(directory)?
     errdefer bsqlite.Database.close(move db)
     db.transaction_immediate { mut tx =>

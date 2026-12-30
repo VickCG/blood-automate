@@ -30,7 +30,7 @@ fn read_pace(options: Options) -> Pace fails { Refusal } {
 }
 
 fn open_existing(options: Options) -> bsqlite.Database
-    needs { std.sys.Fs } fails { bsqlite.Error, std.sys.IoError, Refusal } {
+    needs { std.sys.Fs, std.sys.Clock } fails { bsqlite.Error, std.sys.IoError, Refusal } {
     let directory = required_flag(options, "--state")?
     if !std.sys.Fs.exists("$directory/state.db")? { fail refusal("E_STATE_MISSING", "--state") }
     open_state(directory)?

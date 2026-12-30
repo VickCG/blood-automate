@@ -2,10 +2,11 @@
 
 import hashlib
 import sqlite3
+import subprocess
 import sys
 import unittest
 
-from engine import invoke, report
+from engine import BINARY, invoke, report
 from scenario import DONE, EFFECT, Scenario, action, step
 
 
@@ -55,6 +56,23 @@ class RunTest(Scenario):
         refused = self.start("--key", "daily")
         self.assertEqual((2, "E_KEY_CONFLICT"), (refused.returncode, report(refused)["code"]))
         self.assertEqual(1, len(self.lines("effects.log")))
+
+    def test_commands_that_run_at_once_wait_for_the_state(self):
+        self.define(step("send", "local.record"))
+        run_id = self.finish(self.start(), "succeeded")["run_id"]
+        for _ in range(5):
+            started = [self.launch() for _ in range(4)]
+            started += [self.watch(run_id) for _ in range(4)]
+            for process in started:
+                output, errors = process.communicate(timeout=60)
+                self.assertEqual(0, process.returncode, output + errors)
+
+    def watch(self, run_id):
+        process = subprocess.Popen([BINARY, "inspect", run_id, "--state", str(self.state)],
+                                   stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+                                   env={}, cwd=self.home)
+        self.addCleanup(self.reap, process)
+        return process
 
     def test_follows_branches_and_joins(self):
         check = action("fake.check", self.home, output={"result": {"type": "string",

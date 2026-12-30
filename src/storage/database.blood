@@ -1,13 +1,40 @@
 namespace automate
 
 const BUSY_WAIT_NS: i64 = 10_000_000_000
+const OPEN_PAUSE_NS: i64 = 10_000_000
+const OPEN_ATTEMPTS: u64 = 1000
 const STATE_DIRECTORY_MODE: u32 = 448
 
 fn open_state(directory: str) -> bsqlite.Database
-    needs { std.sys.Fs } fails { bsqlite.Error, std.sys.IoError, Refusal } {
+    needs { std.sys.Fs, std.sys.Clock } fails { bsqlite.Error, std.sys.IoError, Refusal } {
     if !std.sys.Fs.exists(directory)? {
         std.sys.Fs.create_dir_mode(directory, STATE_DIRECTORY_MODE)?
     }
+    for _ in 0..OPEN_ATTEMPTS {
+        let admitted = admit_state(directory)?
+        match move admitted {
+            .Some(db) => return db,
+            .None => std.sys.Clock.sleep(std.time.Duration { ns: OPEN_PAUSE_NS }),
+        }
+    }
+    fail refusal("E_STATE_BUSY", "state")
+}
+
+fn admit_state(directory: str) -> Option<bsqlite.Database>
+    needs { std.sys.Fs } fails { bsqlite.Error, Refusal } {
+    try {
+        .Some(open_prepared(directory)?)
+    } catch {
+        Refusal { code, subject } => { fail refusal(code, subject) },
+        failure => {
+            if state_error_code(failure) != "E_STATE_BUSY" { fail failure }
+            .None
+        },
+    }
+}
+
+fn open_prepared(directory: str) -> bsqlite.Database
+    needs { std.sys.Fs } fails { bsqlite.Error, Refusal } {
     let db = bsqlite.Database.open_rw("$directory/state.db")?
     errdefer bsqlite.Database.close(move db)
     db.set_busy_timeout(std.time.Duration { ns: BUSY_WAIT_NS })
@@ -62,7 +89,7 @@ fn state_error_code(failure: bsqlite.Error) -> str {
 }
 
 priv fn reopen_and_query(directory: str)
-    -> u64 needs { std.sys.Fs } fails { bsqlite.Error, std.sys.IoError, Refusal } {
+    -> u64 needs { std.sys.Fs, std.sys.Clock } fails { bsqlite.Error, std.sys.IoError, Refusal } {
     let db = open_state(directory)?
     errdefer bsqlite.Database.close(move db)
     let found = find_request(mut db, "sample", "key")?
@@ -73,7 +100,7 @@ priv fn reopen_and_query(directory: str)
 }
 
 priv fn keep_one_run(directory: str)
-    needs { std.sys.Fs } fails { bsqlite.Error, std.sys.IoError, Refusal } {
+    needs { std.sys.Fs, std.sys.Clock } fails { bsqlite.Error, std.sys.IoError, Refusal } {
     let db = open_state(directory)?
     errdefer bsqlite.Database.close(move db)
     let _ = db.exec("INSERT INTO runs VALUES ('r', 'sample', 1, 'key', '{}', '', '', 'waiting', 0, 1, 1, '', 0, 0, 0)")?
