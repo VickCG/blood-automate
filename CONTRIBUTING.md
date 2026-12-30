@@ -16,7 +16,7 @@ git diff --check
 
 ## Build and test
 
-Target Linux x86-64, Blood 0.0.25 and Clang 16 or later. Verify the compiler pin in the manifest and CI. Run the checks above, then:
+Target Linux x86-64, Blood 0.0.28 and Clang 16 or later. Verify the compiler pin in the manifest and CI. Run the checks above, then:
 
 ~~~sh
 blood pkg fetch
