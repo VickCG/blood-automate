@@ -162,6 +162,15 @@ class ImportTest(CustomerScenario):
         self.assertEqual((["p1"], 1, 1), (self.published(), len(self.called("customer.import")),
                                           len(self.customer()["crawls"])))
 
+    def test_a_notice_whose_reply_was_lost_is_sent_once(self):
+        self.change(lose_reply_of="customer.notify")
+        crashed = self.start("--key", "daily", "--lease-seconds", "1")
+        self.assertEqual(-signal.SIGKILL, crashed.returncode, crashed.stdout + crashed.stderr)
+        self.finish(self.start("--key", "daily"), "succeeded")
+        self.assertEqual(1, len(self.customer()["notices"]))
+        self.assertEqual(["customer.notify perform", "customer.notify lookup"],
+                         self.called("customer.notify"))
+
 
 class SecondCustomerTest(Scenario):
     def test_an_inventory_export_uses_the_same_engine(self):
