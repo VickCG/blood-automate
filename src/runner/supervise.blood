@@ -1,6 +1,8 @@
 namespace automate
 
-const READ_SLICE_NS: u64 = 50_000_000
+const PIPE_WAIT_NS: u64 = 5_000_000
+const FIRST_PIPE_PAUSE_NS: u64 = 100_000
+const LONGEST_PIPE_PAUSE_NS: u64 = 5_000_000
 const STOP_GRACE_MS: u64 = 2000
 const HEARTBEAT_MS: u64 = 1000
 const STDERR_TAIL_BYTES: u64 = 4096
@@ -16,12 +18,26 @@ pub struct Capture {
     pub output: std.bytes.Bytes
     pub errors: std.bytes.Bytes
     pub is_overflowed: bool
+    pub pause_ns: u64
+}
+
+@derive(Copy, std.Eq)
+pub enum Flow {
+    Moved,
+    Quiet,
+    Closed,
 }
 
 fn new_capture() -> Capture {
     Capture {
-        output: std.bytes.Bytes.new(), errors: std.bytes.Bytes.new(), is_overflowed: false
+        output: std.bytes.Bytes.new(), errors: std.bytes.Bytes.new(), is_overflowed: false,
+        pause_ns: FIRST_PIPE_PAUSE_NS
     }
+}
+
+fn flow_of(count: u64) -> Flow {
+    if count == 0 { return .Closed }
+    .Moved
 }
 
 fn monotonic_ms() -> u64 needs { std.sys.Clock } {
@@ -42,26 +58,44 @@ fn keep_errors(mut capture: Capture, chunk: std.bytes.Bytes) {
     capture.errors = move tail
 }
 
-fn drain_output(mut child: std.sys.IoChild, mut capture: Capture, wait_ns: u64) -> bool {
+fn drain_output(mut child: std.sys.IoChild, mut capture: Capture, wait_ns: u64) -> Flow {
     let chunk = std.bytes.Bytes.new()
     try {
         let count = child.read_stdout_within(mut chunk, wait_ns)?
         keep_output(mut capture, chunk)
-        count == 0
+        flow_of(count)
     } catch {
-        std.sys.IoError => { false }
+        std.sys.IoError => { .Quiet }
     }
 }
 
-fn drain_errors(mut child: std.sys.IoChild, mut capture: Capture) -> bool {
+fn drain_errors(mut child: std.sys.IoChild, mut capture: Capture) -> Flow {
     let chunk = std.bytes.Bytes.new()
     try {
         let count = child.read_stderr_within(mut chunk, 0)?
         keep_errors(mut capture, chunk)
-        count == 0
+        flow_of(count)
     } catch {
-        std.sys.IoError => { false }
+        std.sys.IoError => { .Quiet }
     }
+}
+
+fn drain_pipes(mut child: std.sys.IoChild, mut capture: Capture)
+    -> bool needs { std.sys.Clock } {
+    let wait_ns = if capture.errors.len() == 0 { PIPE_WAIT_NS } else { 0 }
+    let output = drain_output(mut child, mut capture, wait_ns)
+    let errors = drain_errors(mut child, mut capture)
+    if output == .Moved || errors == .Moved {
+        capture.pause_ns = FIRST_PIPE_PAUSE_NS
+        return false
+    }
+    if wait_ns == 0 || output == .Closed { pause_reading(mut capture) }
+    output == .Closed && errors == .Closed
+}
+
+fn pause_reading(mut capture: Capture) needs { std.sys.Clock } {
+    std.sys.Clock.sleep(std.time.nanos(capture.pause_ns))
+    capture.pause_ns = std.num.min(capture.pause_ns * 2, LONGEST_PIPE_PAUSE_NS)
 }
 
 fn has_exited(mut child: std.sys.IoChild) -> bool {
@@ -76,9 +110,7 @@ fn drain_remaining(mut child: std.sys.IoChild, mut capture: Capture)
     needs { std.sys.Clock } {
     let give_up = monotonic_ms() + STOP_GRACE_MS
     while monotonic_ms() < give_up {
-        let output_done = drain_output(mut child, mut capture, READ_SLICE_NS)
-        let errors_done = drain_errors(mut child, mut capture)
-        if output_done && errors_done { return }
+        if drain_pipes(mut child, mut capture) { return }
     }
 }
 

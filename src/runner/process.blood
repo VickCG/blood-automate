@@ -69,8 +69,7 @@ fn stop_child(mut child: std.sys.IoChild, mut capture: Capture)
     terminate_group(child.pid())
     let give_up = monotonic_ms() + STOP_GRACE_MS
     while !has_exited(mut child) && monotonic_ms() < give_up {
-        let _ = drain_output(mut child, mut capture, READ_SLICE_NS)
-        let _ = drain_errors(mut child, mut capture)
+        let _ = drain_pipes(mut child, mut capture)
     }
 }
 

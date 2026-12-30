@@ -15,8 +15,7 @@ fn watch_child(mut db: bsqlite.Database, context: RunContext, mut watched: Watch
     needs { std.sys.Fs, std.sys.Clock, ProcessSignals } {
     let deadline_ms = monotonic_ms() + watched.timeout_ms
     while !has_exited(mut watched.child) {
-        let _ = drain_output(mut watched.child, mut watched.capture, READ_SLICE_NS)
-        let _ = drain_errors(mut watched.child, mut watched.capture)
+        let _ = drain_pipes(mut watched.child, mut watched.capture)
         let order = relevant_order(next_order(mut db, context, mut watched), watched.operation)
         if decide_stop(order, deadline_ms) is .Some(ending) {
             stop_child(mut watched.child, mut watched.capture)
