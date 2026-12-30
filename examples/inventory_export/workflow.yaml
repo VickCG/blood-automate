@@ -1,0 +1,27 @@
+version: 1
+id: nightly_inventory
+trigger:
+  type: manual
+steps:
+  - id: export
+    action: warehouse.export
+    input:
+      site: {from: run, field: site}
+    max_attempts: 5
+  - id: check
+    action: warehouse.check_counts
+    needs: [export]
+    input:
+      file: {from: export, field: file}
+  - id: upload
+    action: warehouse.upload
+    needs: [export, check]
+    when: {step: check, field: status, equals: complete}
+    input:
+      file: {from: export, field: file}
+  - id: alert
+    action: warehouse.alert
+    needs: [check]
+    when: {step: check, field: status, equals: short}
+    input:
+      missing: {from: check, field: missing}

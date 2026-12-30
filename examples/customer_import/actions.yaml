@@ -1,0 +1,84 @@
+version: 1
+actions:
+  - name: customer.crawl
+    connector: tool
+    program: /opt/customer/actions
+    mode: async
+    lookup: true
+    connection: customer
+    poll_seconds: 60
+    input:
+      source: string
+      period: string
+    output:
+      evidence: string
+  - name: customer.prepare_delivery
+    connector: tool
+    program: /opt/customer/actions
+    mode: sync
+    lookup: true
+    connection: customer
+    poll_seconds: 5
+    input:
+      evidence: string
+      expected_revision: integer
+    output:
+      job: string
+  - name: customer.import
+    connector: tool
+    program: /opt/customer/actions
+    mode: sync
+    lookup: true
+    connection: customer
+    poll_seconds: 5
+    input:
+      delivery: string
+      digest: string
+      expected_revision: integer
+    output:
+      disposition: {type: string, values: [published, hold]}
+      receipt: string
+  - name: customer.import_approved
+    connector: tool
+    program: /opt/customer/actions
+    mode: sync
+    lookup: true
+    connection: customer
+    poll_seconds: 5
+    input:
+      delivery: string
+      digest: string
+      expected_revision: integer
+      authorization: string
+    output:
+      disposition: {type: string, values: [published, hold]}
+      receipt: string
+  - name: customer.review
+    connector: tool
+    program: /opt/customer/actions
+    mode: async
+    lookup: true
+    connection: customer
+    poll_seconds: 60
+    input:
+      delivery: string
+      digest: string
+      period: string
+    output:
+      authorization: string
+  - name: customer.notify
+    connector: tool
+    program: /opt/customer/actions
+    mode: sync
+    lookup: true
+    connection: customer
+    poll_seconds: 5
+    input:
+      receipt: string
+    output:
+      notice: string
+  - name: blood_etl.bundle
+    connector: blood_etl
+    program: /opt/blood-etl/blood-etl
+    program_sha256: "0000000000000000000000000000000000000000000000000000000000000000"
+    jobs_directory: /var/lib/automation/jobs

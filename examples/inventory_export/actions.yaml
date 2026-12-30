@@ -1,0 +1,39 @@
+version: 1
+actions:
+  - name: warehouse.export
+    connector: tool
+    program: /opt/warehouse/actions
+    lookup: true
+    connection: warehouse
+    input:
+      site: string
+    output:
+      file: string
+  - name: warehouse.check_counts
+    connector: tool
+    program: /opt/warehouse/actions
+    lookup: true
+    connection: warehouse
+    input:
+      file: string
+    output:
+      status: {type: string, values: [complete, short]}
+      missing: integer
+  - name: warehouse.upload
+    connector: tool
+    program: /opt/warehouse/actions
+    lookup: true
+    connection: warehouse
+    input:
+      file: string
+    output:
+      receipt: string
+  - name: warehouse.alert
+    connector: tool
+    program: /opt/warehouse/actions
+    lookup: true
+    connection: warehouse
+    input:
+      missing: integer
+    output:
+      notice: string
