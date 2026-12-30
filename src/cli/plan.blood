@@ -1,0 +1,27 @@
+namespace automate
+
+pub struct Plan {
+    pub workflow: Workflow
+    pub catalog: Map<str, Action>
+    pub source: str
+}
+
+fn load_catalog(options: Options) -> Map<str, Action> needs { std.sys.Fs } fails { Refusal } {
+    let .Some(path) = options.flags.lookup("--actions") else { return builtin_catalog() }
+    parse_catalog(read_bounded_text(path, MAX_PLAN_BYTES)?)?
+}
+
+fn compile_plan(source: str, move catalog: Map<str, Action>) -> Plan fails { Refusal } {
+    let workflow = parse_workflow(source, catalog)?
+    Plan { workflow: move workflow, catalog: move catalog, source: source.clone() }
+}
+
+fn load_plan(options: Options) -> Plan needs { std.sys.Fs } fails { Refusal } {
+    let source = read_bounded_text(single_operand(options)?, MAX_PLAN_BYTES)?
+    compile_plan(source, load_catalog(options)?)?
+}
+
+fn load_run_input(options: Options) -> Map<str, Scalar> needs { std.sys.Fs } fails { Refusal } {
+    let .Some(path) = options.flags.lookup("--input") else { return Map.new() }
+    decode_values(read_bounded_text(path, MAX_RESULT_BYTES)?)?
+}

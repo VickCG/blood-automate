@@ -1,0 +1,12 @@
+namespace automate
+
+const SIGNAL_TERMINATE: i32 = 15
+
+extern service ProcessSignals {
+    fn kill(pid: i32, signal: i32) -> i32 = "kill";
+}
+
+fn terminate_group(pid: u32) needs { ProcessSignals } {
+    if pid <= 1 { return }
+    let _ = ProcessSignals.kill(0i32 - pid.to_i64().to_i32(), SIGNAL_TERMINATE)
+}

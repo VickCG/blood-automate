@@ -1,0 +1,54 @@
+namespace automate
+
+fn request_for(context: RunContext, records: Vec<StepRecord>, position: u64)
+    -> Claim fails { Refusal } {
+    let record = records[position]
+    let step = context.workflow.steps[position]
+    let outputs = decode_outputs(records)?
+    let inputs = select_inputs(step, context.run_input, outputs)
+    let call = perform_request(context, record, inputs.values.clone())
+    Claim { position: position, call: move call }
+}
+
+fn follow_up(mut db: bsqlite.Database, context: RunContext, move request: Claim)
+    needs {
+        std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Random, ProcessSignals, ActionGateway
+    }
+    fails { bsqlite.Error, Refusal, std.os.Errno } {
+    let reply = perform_call(mut db, context, request)
+    let settlement = Settlement {
+        position: request.position, operation: request.call.operation, reply: move reply
+    }
+    settle_reply(mut db, context, move settlement)?
+}
+
+fn poll_step(mut db: bsqlite.Database, context: RunContext, position: u64)
+    needs {
+        std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Random, ProcessSignals, ActionGateway
+    }
+    fails { bsqlite.Error, Refusal, std.os.Errno } {
+    let records = load_steps(mut db, context.lease.run_id)?
+    let request = request_for(context, records, position)?
+    request.call.operation = .Poll
+    follow_up(mut db, context, move request)?
+}
+
+fn recover_step(mut db: bsqlite.Database, context: RunContext, position: u64)
+    needs {
+        std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Random, ProcessSignals, ActionGateway
+    }
+    fails { bsqlite.Error, Refusal, std.os.Errno } {
+    let records = load_steps(mut db, context.lease.run_id)?
+    let record = records[position].clone()
+    if record.worker != "" && is_process_alive(record.worker) {
+        return await_worker(mut db, context, move record)?
+    }
+    let action = step_action(context, position)?
+    if !action.can_lookup {
+        return abandon_step(mut db, context, move record)?
+    }
+    begin_lookup(mut db, context, move record)?
+    let request = request_for(context, records, position)?
+    request.call.operation = .Lookup
+    follow_up(mut db, context, move request)?
+}

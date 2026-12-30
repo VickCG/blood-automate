@@ -1,0 +1,51 @@
+namespace automate
+
+const DEFAULT_KEEP_DAYS: u64 = 30
+const MAX_KEEP_DAYS: u64 = 3650
+const MS_PER_DAY: u64 = 86_400_000
+
+fn inspect_run(arguments: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio }
+    fails { bsqlite.Error, Refusal, std.sys.IoError } {
+    let options = parse_options(arguments, ["--state"])?
+    let run_id = single_operand(options)?
+    let db = open_existing(options)?
+    defer bsqlite.Database.close(move db)
+
+    let (text, _) = render_report(mut db, Report { run_id: run_id.clone(), is_new: .None })?
+    finish_with(text, EXIT_OK)
+}
+
+fn cancel_run(arguments: Vec<str>) -> u8
+    needs { std.sys.Fs, std.sys.Stdio, std.sys.Clock }
+    fails { bsqlite.Error, Refusal, std.sys.IoError } {
+    let options = parse_options(arguments, ["--state"])?
+    let run_id = single_operand(options)?
+    let db = open_existing(options)?
+    defer bsqlite.Database.close(move db)
+
+    request_cancel(mut db, run_id, now_ms())?
+    let (text, _) = render_report(mut db, Report { run_id: run_id.clone(), is_new: .None })?
+    finish_with(text, EXIT_OK)
+}
+
+fn prune_runs(arguments: Vec<str>) -> u8
+    needs { std.sys.Fs, std.sys.Stdio, std.sys.Clock }
+    fails { bsqlite.Error, Refusal, std.sys.IoError } {
+    let options = parse_options(arguments, ["--state", "--keep-days"])?
+    if options.operands.len() != 0 { fail refusal("E_USAGE", "operand") }
+    let days = number_flag(options, Bound {
+        name: "--keep-days", fallback: DEFAULT_KEEP_DAYS, maximum: MAX_KEEP_DAYS
+    })?
+    let db = open_existing(options)?
+    defer bsqlite.Database.close(move db)
+
+    let before = now_ms() - std.num.min(days * MS_PER_DAY, now_ms())
+    let pruned = prune_finished_runs(mut db, before)?
+    finish_with(std.json.encode(PruneReport { contract: OUTPUT_CONTRACT, pruned: pruned }), EXIT_OK)
+}
+
+@derive(Copy, std.Json)
+struct PruneReport {
+    contract: u64
+    pruned: u64
+}

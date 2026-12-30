@@ -1,0 +1,60 @@
+namespace automate
+
+const MAX_UNFINISHED_RUNS: u64 = 1000
+const RUN_ID_BYTES: u64 = 16
+
+pub struct Submission {
+    pub workflow: Workflow
+    pub signature: str
+    pub source: str
+    pub input: str
+    pub request_key: str
+}
+
+pub struct Submitted {
+    pub run_id: str
+    pub is_new: bool
+}
+
+fn random_identifier() -> str needs { std.sys.Random } fails { std.os.Errno } {
+    let bytes = std.sys.Random.bytes(RUN_ID_BYTES)?
+    let text = ""
+    std.enc.push_hex_in(mut text, bytes.view_of(), RUN_ID_BYTES, .Lower)
+    text
+}
+
+fn check_run_input(workflow: Workflow, catalog: Map<str, Action>, input: Map<str, Scalar>)
+    fails { Refusal } {
+    let used: Set<str> = Set.new()
+    for step in workflow.steps {
+        let .Some(action) = catalog.lookup(step.action) else {
+            fail refusal("E_PLAN_ACTION", step.id)
+        }
+        check_step_input(step, action, input)?
+        record_fields(step, mut used)
+    }
+    for name in input.keys_view() {
+        if !used.contains(name) { fail refusal("E_INPUT_UNKNOWN", name) }
+    }
+}
+
+fn record_fields(step: Step, mut used: Set<str>) {
+    for binding in step.inputs {
+        if binding.source is .Run(field) { let _ = used.insert(field.clone()) }
+    }
+}
+
+fn check_step_input(step: Step, action: Action, input: Map<str, Scalar>) fails { Refusal } {
+    let kinds = index_fields(action.inputs)
+    for binding in step.inputs {
+        match binding.source {
+            .Run(field) => require_input(input, field, kinds.lookup(binding.name) ?? .Any)?,
+            .Output { .. } => {},
+        }
+    }
+}
+
+fn require_input(input: Map<str, Scalar>, field: str, kind: FieldType) fails { Refusal } {
+    let .Some(value) = input.lookup(field) else { fail refusal("E_INPUT_MISSING", field) }
+    if !has_type(value, kind) { fail refusal("E_INPUT_TYPE", field) }
+}

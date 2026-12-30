@@ -1,0 +1,22 @@
+namespace automate
+
+fn run_local(call: ActionCall) -> ActionReply {
+    if call.operation != .Perform { return bare_reply(.Absent, "") }
+    let outputs: Map<str, Scalar> = Map.new()
+    outputs.insert("result", call.inputs.lookup("result") ?? .Null)
+    ActionReply { verdict: .Succeeded, outputs: move outputs, handle: "", code: "" }
+}
+
+test "the built-in record only repeats its input and has no effect to look up" {
+    let inputs: Map<str, Scalar> = Map.new()
+    inputs.insert("result", .Text("seen"))
+    let call = ActionCall {
+        operation: .Perform, action: local_record(), request_key: "r.s", handle: "",
+        inputs: move inputs, attempt: 1
+    }
+    let reply = run_local(call)
+    assert reply.verdict == .Succeeded
+    assert reply.outputs.lookup("result") == .Some(Scalar.Text("seen"))
+    call.operation = .Lookup
+    assert run_local(call).verdict == .Absent
+}

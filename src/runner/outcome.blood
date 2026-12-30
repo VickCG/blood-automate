@@ -1,0 +1,37 @@
+namespace automate
+
+struct Settled {
+    record: StepRecord
+    operation: Operation
+}
+
+fn record_outcome(mut db: bsqlite.Database, context: RunContext, settled: Settled)
+    needs { std.sys.Fs, std.sys.Clock } fails { bsqlite.Error, Refusal } {
+    let record = settled.record.clone()
+    if record.status != .Waiting { record.worker = "" }
+    let status = step_status_name(record.status)
+    if settled.operation != .Poll {
+        close_attempt(mut db, attempt_of(context, record), Note {
+            kind: status.clone(), step_id: record.step_id.clone(), code: record.code.clone(),
+            at_ms: now_ms()
+        })?
+    }
+    if is_settled_step(record.status) { close_effect(mut db, context, record)? }
+    if settled.operation == .Poll && record.status == .Waiting {
+        save_step(mut db, context.lease.run_id, record)?
+        return
+    }
+    commit_step(mut db, context.lease.run_id, record)?
+}
+
+fn close_effect(mut db: bsqlite.Database, context: RunContext, record: StepRecord)
+    needs { std.sys.Fs, std.sys.Clock } fails { bsqlite.Error } {
+    let effect = Effect {
+        effect_key: effect_key(context, record.position), run_id: context.lease.run_id.clone(),
+        position: record.position, fingerprint: ""
+    }
+    settle_effect(mut db, effect, Note {
+        kind: step_status_name(record.status), step_id: record.step_id.clone(),
+        code: record.handle.clone(), at_ms: now_ms()
+    })?
+}

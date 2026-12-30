@@ -1,5 +1,9 @@
 namespace automate
 
+priv fn json_text(text: str) -> std.json.Value {
+    .Str { value: text.clone() }
+}
+
 priv fn decode_values(text: str) -> Map<str, Scalar> fails { Refusal } {
     if text.len() > MAX_RESULT_BYTES { fail refusal("E_RESULT_SIZE", "values") }
     let parsed = try std.json.Value.parse(text)
@@ -63,13 +67,15 @@ priv fn canonical_values(values: Map<str, Scalar>) -> str {
 }
 
 priv fn encode_in_order(values: Map<str, Scalar>, ordered: Vec<str>) -> str {
-    let names: buf<str> = std.buf.new<str>()
-    let members: buf<std.json.Value> = std.buf.new<std.json.Value>()
+    std.json.encode(object_from(values, ordered))
+}
+
+priv fn object_from(values: Map<str, Scalar>, ordered: Vec<str>) -> std.json.Value {
+    let object = std.json.object()
     for name in ordered {
-        names.push(name.clone())
-        members.push(json_from(values.lookup(name) ?? .Null))
+        object.push(name, json_from(values.lookup(name) ?? .Null))
     }
-    std.json.encode(std.json.Value.Object { keys: move names, values: move members })
+    object.finish()
 }
 
 priv fn refuses(text: str, code: str) -> bool {

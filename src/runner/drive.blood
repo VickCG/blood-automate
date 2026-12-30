@@ -1,0 +1,80 @@
+namespace automate
+
+const PAUSE_SLICE_MS: u64 = 500
+
+fn is_due(record: StepRecord, now: u64, is_cancel_requested: bool) -> bool {
+    match record.status {
+        .Ready | .Running => true,
+        .Waiting => is_cancel_requested || record.wake_ms <= now,
+        .RetryWait | .Reconciling => record.wake_ms <= now,
+        .Pending | .Succeeded | .Skipped | .Failed => false,
+        .Stopped | .Cancelled | .NeedsAttention => false,
+    }
+}
+
+fn pick_due(records: Vec<StepRecord>, context: RunContext, is_cancel_requested: bool)
+    -> Option<u64> needs { std.sys.Clock } {
+    let now = now_ms()
+    for position in context.workflow.order {
+        if is_due(records[position], now, is_cancel_requested) { return .Some(position) }
+    }
+    .None
+}
+
+fn execute_step(mut db: bsqlite.Database, context: RunContext, position: u64)
+    needs {
+        std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Random, ProcessSignals, ActionGateway
+    }
+    fails { bsqlite.Error, Refusal, std.os.Errno } {
+    let claimed = claim_step(mut db, context, position)?
+    let .Some(request) = move claimed else { return }
+    follow_up(mut db, context, move request)?
+}
+
+fn work_on(mut db: bsqlite.Database, context: RunContext, record: StepRecord)
+    needs {
+        std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Random, ProcessSignals, ActionGateway
+    }
+    fails { bsqlite.Error, Refusal, std.os.Errno } {
+    match record.status {
+        .Ready | .RetryWait => execute_step(mut db, context, record.position)?,
+        .Waiting => poll_step(mut db, context, record.position)?,
+        .Running | .Reconciling => recover_step(mut db, context, record.position)?,
+        .Pending | .Succeeded | .Skipped | .Failed => {},
+        .Stopped | .Cancelled | .NeedsAttention => {},
+    }
+}
+
+fn pause_until(mut db: bsqlite.Database, context: RunContext, wake_ms: u64)
+    needs { std.sys.Fs, std.sys.Clock } fails { bsqlite.Error, Refusal } {
+    let was_cancelling = renew_lease(mut db, context.lease, now_ms())?
+    while now_ms() < wake_ms {
+        let slice = std.num.min(wake_ms - now_ms(), PAUSE_SLICE_MS)
+        std.sys.Clock.sleep(std.time.Duration { ns: slice.to_i64() * NANOSECONDS_PER_MS })
+        if renew_lease(mut db, context.lease, now_ms())? && !was_cancelling { return }
+    }
+}
+
+fn drive_run(mut db: bsqlite.Database, context: RunContext, wait_ms: u64)
+    -> RunStatus
+    needs {
+        std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Random, ProcessSignals, ActionGateway
+    }
+    fails { bsqlite.Error, Refusal, std.os.Errno } {
+    let until = now_ms() + wait_ms
+    while true {
+        let status = advance_run(mut db, context)?
+        if is_finished_run(status) { return status }
+        let records = load_steps(mut db, context.lease.run_id)?
+        let is_cancelling = find_run(mut db, context.lease.run_id)?.is_cancel_requested
+
+        if pick_due(records, context, is_cancelling) is .Some(position) {
+            work_on(mut db, context, records[position])?
+            continue
+        }
+        let wake = earliest_wake(records)
+        if wake == 0 || wake > until { return status }
+        pause_until(mut db, context, wake)?
+    }
+    .NeedsAttention
+}

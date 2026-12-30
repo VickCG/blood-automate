@@ -1,0 +1,42 @@
+namespace automate
+
+pub struct Definition {
+    pub workflow_id: str
+    pub digest: str
+    pub source: str
+    pub compiler: str
+}
+
+fn register_definition(mut db: bsqlite.Database, definition: Definition, now_ms: u64)
+    -> u64 needs { std.sys.Fs } fails { bsqlite.Error, Refusal } {
+    let known = "SELECT revision FROM definitions WHERE workflow_id = ?1 AND digest = ?2"
+    let id = text_value(definition.workflow_id)
+    let rows = select_rows(mut db, known, [id, text_value(definition.digest)])?
+    if rows.len() > 0 { return number_at(rows, 0, 0)? }
+
+    let latest = "SELECT coalesce(max(revision), 0) FROM definitions WHERE workflow_id = ?1"
+    let previous = select_rows(mut db, latest, [text_value(definition.workflow_id)])?
+    let revision = number_at(previous, 0, 0)? + 1
+    let insert = "INSERT INTO definitions VALUES (?1, ?2, ?3, ?4, ?5, ?6)"
+    let _ = execute(mut db, insert, [
+        text_value(definition.workflow_id), int_value(revision),
+        text_value(definition.digest), text_value(definition.source),
+        text_value(definition.compiler), int_value(now_ms)
+    ])?
+    revision
+}
+
+fn load_definition(mut db: bsqlite.Database, run: RunRecord)
+    -> Definition needs { std.sys.Fs } fails { bsqlite.Error, Refusal } {
+    let sql = "SELECT digest, source, compiler FROM definitions WHERE workflow_id = ?1 AND revision = ?2"
+    let rows = select_rows(mut db, sql, [text_value(run.workflow_id), int_value(run.revision)])?
+    if rows.len() == 0 { fail refusal("E_STATE_CORRUPT", "definition") }
+    let definition = Definition {
+        workflow_id: run.workflow_id.clone(), digest: text_at(rows, 0, 0)?,
+        source: text_at(rows, 0, 1)?, compiler: text_at(rows, 0, 2)?
+    }
+    if digest_text(definition.source) != definition.digest {
+        fail refusal("E_STATE_CORRUPT", "definition")
+    }
+    move definition
+}

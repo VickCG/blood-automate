@@ -22,7 +22,7 @@ Each step:
 | Field | Rule |
 | --- | --- |
 | `id` | A name, unique in the workflow. `run` is reserved |
-| `action` | A registered action |
+| `action` | A [registered action](actions.md) |
 | `needs` | Step ids that must finish first |
 | `when` | `{step, field, equals}`. `step` must be listed in `needs` and `field` must be an output of its action |
 | `input` | For each input of the action, `{from: run, field: NAME}` or `{from: STEP, field: NAME}` where `STEP` is listed in `needs` |

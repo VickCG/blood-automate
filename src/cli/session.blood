@@ -1,0 +1,62 @@
+namespace automate
+
+const DEFAULT_WAIT_SECONDS: u64 = 30
+const MAX_WAIT_SECONDS: u64 = 86_400
+const DEFAULT_LEASE_SECONDS: u64 = 30
+const MAX_LEASE_SECONDS: u64 = 3600
+const MS_PER_SECOND: u64 = 1000
+
+@derive(Copy)
+struct Pace {
+    wait_ms: u64
+    lease_ms: u64
+}
+
+struct Target {
+    run_id: str
+    pace: Pace
+    is_resuming: bool
+}
+
+fn read_pace(options: Options) -> Pace fails { Refusal } {
+    let wait = number_flag(options, Bound {
+        name: "--wait-seconds", fallback: DEFAULT_WAIT_SECONDS, maximum: MAX_WAIT_SECONDS
+    })?
+    let lease = number_flag(options, Bound {
+        name: "--lease-seconds", fallback: DEFAULT_LEASE_SECONDS, maximum: MAX_LEASE_SECONDS
+    })?
+    if lease == 0 { fail refusal("E_USAGE", "--lease-seconds") }
+    Pace { wait_ms: wait * MS_PER_SECOND, lease_ms: lease * MS_PER_SECOND }
+}
+
+fn open_existing(options: Options) -> bsqlite.Database
+    needs { std.sys.Fs } fails { bsqlite.Error, std.sys.IoError, Refusal } {
+    let directory = required_flag(options, "--state")?
+    if !std.sys.Fs.exists("$directory/state.db")? { fail refusal("E_STATE_MISSING", "--state") }
+    open_state(directory)?
+}
+
+fn drive_target(mut db: bsqlite.Database, move plan: Plan, target: Target)
+    needs {
+        std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Random, ProcessSignals, ActionGateway
+    }
+    fails { bsqlite.Error, Refusal, std.os.Errno, std.sys.IoError, std.Malformed } {
+    let run = find_run(mut db, target.run_id)?
+    if signature_of(plan.workflow, plan.catalog) != run.adapters {
+        fail refusal("E_ADAPTER_DRIFT", "actions")
+    }
+    let run_input = decode_values(run.input)?
+    let lease = Lease {
+        run_id: target.run_id.clone(), owner: process_identity("self")?, token: 0,
+        ttl_ms: target.pace.lease_ms
+    }
+    lease.token = claim_run(mut db, lease, now_ms())?
+    let Plan { workflow, catalog, source: _ } = move plan
+    let context = RunContext {
+        workflow: move workflow, catalog: move catalog, lease: move lease,
+        run_input: move run_input
+    }
+    if target.is_resuming { reopen_blocked(mut db, context)? }
+    let _ = drive_run(mut db, context, target.pace.wait_ms)?
+    release_run(mut db, context.lease)?
+}

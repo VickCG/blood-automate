@@ -1,0 +1,49 @@
+namespace automate
+
+@derive(Copy)
+pub struct Progress {
+    pub is_active: bool
+    pub is_waiting: bool
+    pub is_blocked: bool
+    pub has_failed: bool
+    pub has_stopped: bool
+}
+
+fn tally_progress(statuses: Vec<StepStatus>) -> Progress {
+    let progress = Progress {
+        is_active: false, is_waiting: false, is_blocked: false, has_failed: false,
+        has_stopped: false
+    }
+    for status in statuses {
+        match status {
+            .Ready | .Running | .Reconciling => { progress.is_active = true },
+            .Waiting | .RetryWait => { progress.is_waiting = true },
+            .NeedsAttention => { progress.is_blocked = true },
+            .Failed => { progress.has_failed = true },
+            .Stopped => { progress.has_stopped = true },
+            .Pending | .Succeeded | .Skipped | .Cancelled => {},
+        }
+    }
+    move progress
+}
+
+fn derive_run_status(statuses: Vec<StepStatus>, is_cancel_requested: bool) -> RunStatus {
+    let progress = tally_progress(statuses)
+    if progress.is_active { return if is_cancel_requested { .Cancelling } else { .Running } }
+    if progress.is_blocked { return .NeedsAttention }
+    if progress.is_waiting { return if is_cancel_requested { .Cancelling } else { .Waiting } }
+    if is_cancel_requested { return .Cancelled }
+    if progress.has_failed { return .Failed }
+    if progress.has_stopped { return .Stopped }
+    .Succeeded
+}
+
+test "attention outranks failure, cancellation and waiting" {
+    assert derive_run_status([.NeedsAttention, .Failed, .Waiting], true) == .NeedsAttention
+    assert derive_run_status([.Ready, .NeedsAttention], false) == .Running
+    assert derive_run_status([.Waiting, .Failed], false) == .Waiting
+    assert derive_run_status([.Failed, .Cancelled], true) == .Cancelled
+    assert derive_run_status([.Stopped, .Failed, .Succeeded], false) == .Failed
+    assert derive_run_status([.Stopped, .Skipped], false) == .Stopped
+    assert derive_run_status([.Succeeded, .Skipped], false) == .Succeeded
+}

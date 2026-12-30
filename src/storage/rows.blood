@@ -1,0 +1,39 @@
+namespace automate
+
+fn int_value(number: u64) -> bsqlite.OwnedVal {
+    bsqlite.OwnedVal.Int(number.to_i64())
+}
+
+fn text_value(text: str) -> bsqlite.OwnedVal {
+    bsqlite.OwnedVal.text(text)
+}
+
+fn select_rows(mut db: bsqlite.Database, sql: str, params: Vec<bsqlite.OwnedVal>)
+    -> bsqlite.RowSet needs { std.sys.Fs } fails { bsqlite.Error } {
+    db.query_params(sql, params.view_of())?
+}
+
+fn execute(mut db: bsqlite.Database, sql: str, params: Vec<bsqlite.OwnedVal>)
+    -> u64 needs { std.sys.Fs } fails { bsqlite.Error } {
+    let _ = db.exec_params(sql, params.view_of())?
+    db.changes().to_u64()
+}
+
+fn text_at(rows: bsqlite.RowSet, row: u64, column: u64) -> str fails { Refusal } {
+    let .Some(cell) = rows.cell(row, column) else { fail refusal("E_STATE_CORRUPT", "row") }
+    let .Some(text) = cell.as_str() else { fail refusal("E_STATE_CORRUPT", "text") }
+    text
+}
+
+fn number_at(rows: bsqlite.RowSet, row: u64, column: u64) -> u64 fails { Refusal } {
+    let .Some(cell) = rows.cell(row, column) else { fail refusal("E_STATE_CORRUPT", "row") }
+    let .Some(number) = cell.as_i64() else { fail refusal("E_STATE_CORRUPT", "number") }
+    if number < 0 { fail refusal("E_STATE_CORRUPT", "number") }
+    number.to_u64()
+}
+
+fn read_number(mut db: bsqlite.Database, sql: str)
+    -> u64 needs { std.sys.Fs } fails { bsqlite.Error, Refusal } {
+    let rows = db.query(sql)?
+    number_at(rows, 0, 0)?
+}

@@ -23,7 +23,7 @@ pub struct FieldSpec {
 }
 
 fn has_type(value: Scalar, kind: FieldType) -> bool {
-    if value is .Null { return false }
+    if value is .Null { return kind is .Any }
     match kind {
         .Any => true,
         .Text => value is .Text(_),
@@ -41,6 +41,14 @@ fn satisfies(value: Scalar, spec: FieldSpec) -> bool {
     }
 }
 
+fn index_fields(fields: Vec<FieldSpec>) -> Map<str, FieldType> {
+    let index: Map<str, FieldType> = Map.new()
+    for field in fields {
+        index.insert(field.name.clone(), field.kind)
+    }
+    move index
+}
+
 fn text_field(name: str, allowed: Vec<str>) -> FieldSpec {
     FieldSpec { name: name.clone(), kind: .Text, allowed: allowed.clone() }
 }
@@ -48,6 +56,7 @@ fn text_field(name: str, allowed: Vec<str>) -> FieldSpec {
 test "null, false, zero and empty text stay distinct" {
     let empty = Scalar.Text("")
     assert !(Scalar.Null == empty) && !(Scalar.Flag(false) == Scalar.Number(0))
-    assert !(Scalar.Number(0) == empty) && !has_type(Scalar.Null, .Any)
+    assert !(Scalar.Number(0) == empty) && !has_type(Scalar.Null, .Text)
+    assert has_type(Scalar.Null, .Any)
     assert has_type(empty, .Text) && !has_type(Scalar.Number(0), .Boolean)
 }

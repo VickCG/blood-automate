@@ -30,3 +30,7 @@ jobs:
       - run: blood build --release -o blood-automate
       - run: python3 tests/cli_test.py ./blood-automate
       - run: python3 tests/validate_test.py ./blood-automate
+      - run: python3 tests/run_test.py ./blood-automate
+      - run: python3 tests/recovery_test.py ./blood-automate
+      - run: command -v strace || (sudo apt-get update && sudo apt-get install -y strace)
+      - run: python3 tests/fault_test.py ./blood-automate

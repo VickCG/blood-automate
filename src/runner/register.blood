@@ -1,0 +1,66 @@
+namespace automate
+
+fn submit_run(mut db: bsqlite.Database, submission: Submission, run_id: str)
+    -> Submitted needs { std.sys.Fs, std.sys.Clock } fails { bsqlite.Error, Refusal } {
+    db.transaction_immediate { mut tx =>
+        let known = find_request(mut tx, submission.workflow.id, submission.request_key)?
+        match move known {
+            .Some(run) => same_request(mut tx, submission, run)?,
+            .None => create_run(mut tx, submission, run_id)?,
+        }
+    }?
+}
+
+fn same_request(mut db: bsqlite.Database, submission: Submission, run: RunRecord)
+    -> Submitted needs { std.sys.Fs } fails { bsqlite.Error, Refusal } {
+    let definition = load_definition(mut db, run)?
+    let is_same_plan = definition.digest == digest_text(submission.source)
+    if !is_same_plan || run.input_digest != digest_text(submission.input) {
+        fail refusal("E_KEY_CONFLICT", "key")
+    }
+    Submitted { run_id: run.run_id.clone(), is_new: false }
+}
+
+fn create_run(mut db: bsqlite.Database, submission: Submission, run_id: str)
+    -> Submitted needs { std.sys.Fs, std.sys.Clock } fails { bsqlite.Error, Refusal } {
+    if count_unfinished(mut db)? >= MAX_UNFINISHED_RUNS {
+        fail refusal("E_BACKPRESSURE", "state")
+    }
+    let now = now_ms()
+    let revision = register_definition(mut db, Definition {
+        workflow_id: submission.workflow.id.clone(), digest: digest_text(submission.source),
+        source: submission.source.clone(), compiler: COMPILER_VERSION
+    }, now)?
+    insert_run(mut db, submission, Placement { run_id: run_id.clone(), revision: revision })?
+    insert_steps(mut db, run_id, submission.workflow)?
+    append_event(mut db, run_id, Note { kind: "run_created", step_id: "", code: "", at_ms: now })?
+    Submitted { run_id: run_id.clone(), is_new: true }
+}
+
+struct Placement {
+    run_id: str
+    revision: u64
+}
+
+fn insert_run(mut db: bsqlite.Database, submission: Submission, placement: Placement)
+    needs { std.sys.Fs, std.sys.Clock } fails { bsqlite.Error } {
+    let insert = "INSERT INTO runs VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, 'running', 0, ?8, ?8, '', 0, 0, 0)"
+    let _ = execute(mut db, insert, [
+        text_value(placement.run_id), text_value(submission.workflow.id),
+        int_value(placement.revision), text_value(submission.request_key),
+        text_value(submission.input), text_value(digest_text(submission.input)),
+        text_value(submission.signature), int_value(now_ms())
+    ])?
+}
+
+fn insert_steps(mut db: bsqlite.Database, run_id: str, workflow: Workflow)
+    needs { std.sys.Fs } fails { bsqlite.Error } {
+    let insert = "INSERT INTO steps VALUES (?1, ?2, ?3, 'pending', 0, 0, 0, '', '', '', '')"
+    for position in 0..workflow.steps.len() {
+        let _ = execute(mut db, insert, [
+            text_value(run_id), int_value(position), text_value(workflow.steps[position].id)
+        ])?
+    }
+}
+
+const COMPILER_VERSION: str = "1"

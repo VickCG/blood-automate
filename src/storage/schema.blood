@@ -1,0 +1,22 @@
+namespace automate
+
+const SCHEMA_VERSION: u64 = 1
+
+fn run_tables() -> Vec<str> {
+    [
+        "CREATE TABLE definitions (workflow_id TEXT NOT NULL, revision INTEGER NOT NULL, digest TEXT NOT NULL, source TEXT NOT NULL, compiler TEXT NOT NULL, created_ms INTEGER NOT NULL, PRIMARY KEY (workflow_id, revision))",
+        "CREATE UNIQUE INDEX definitions_digest ON definitions (workflow_id, digest)",
+        "CREATE TABLE runs (run_id TEXT PRIMARY KEY, workflow_id TEXT NOT NULL, revision INTEGER NOT NULL, request_key TEXT NOT NULL, input TEXT NOT NULL, input_digest TEXT NOT NULL, adapters TEXT NOT NULL, status TEXT NOT NULL, cancel_requested INTEGER NOT NULL, created_ms INTEGER NOT NULL, updated_ms INTEGER NOT NULL, owner TEXT NOT NULL, token INTEGER NOT NULL, lease_ms INTEGER NOT NULL, wake_ms INTEGER NOT NULL)",
+        "CREATE UNIQUE INDEX runs_request ON runs (workflow_id, request_key)",
+        "CREATE INDEX runs_due ON runs (status, wake_ms)"
+    ]
+}
+
+fn step_tables() -> Vec<str> {
+    [
+        "CREATE TABLE steps (run_id TEXT NOT NULL, position INTEGER NOT NULL, step_id TEXT NOT NULL, status TEXT NOT NULL, attempt INTEGER NOT NULL, wake_ms INTEGER NOT NULL, deadline_ms INTEGER NOT NULL, handle TEXT NOT NULL, output TEXT NOT NULL, code TEXT NOT NULL, worker TEXT NOT NULL, PRIMARY KEY (run_id, position))",
+        "CREATE TABLE attempts (run_id TEXT NOT NULL, position INTEGER NOT NULL, attempt INTEGER NOT NULL, token INTEGER NOT NULL, started_ms INTEGER NOT NULL, ended_ms INTEGER NOT NULL, outcome TEXT NOT NULL, code TEXT NOT NULL, PRIMARY KEY (run_id, position, attempt))",
+        "CREATE TABLE effects (effect_key TEXT PRIMARY KEY, run_id TEXT NOT NULL, position INTEGER NOT NULL, fingerprint TEXT NOT NULL, phase TEXT NOT NULL, handle TEXT NOT NULL, settled_ms INTEGER NOT NULL)",
+        "CREATE TABLE events (run_id TEXT NOT NULL, sequence INTEGER NOT NULL, at_ms INTEGER NOT NULL, kind TEXT NOT NULL, step_id TEXT NOT NULL, code TEXT NOT NULL, PRIMARY KEY (run_id, sequence))"
+    ]
+}

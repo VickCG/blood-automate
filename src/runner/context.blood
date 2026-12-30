@@ -1,0 +1,41 @@
+namespace automate
+
+const NANOSECONDS_PER_MS: i64 = 1_000_000
+const LOOKUP_DELAY_MS: u64 = 2000
+
+pub struct RunContext {
+    pub workflow: Workflow
+    pub catalog: Map<str, Action>
+    pub lease: Lease
+    pub run_input: Map<str, Scalar>
+}
+
+fn now_ms() -> u64 needs { std.sys.Clock } {
+    let wall = std.sys.Clock.wall()
+    std.num.max(wall.ns / NANOSECONDS_PER_MS, 0).to_u64()
+}
+
+fn step_action(context: RunContext, position: u64) -> Action fails { Refusal } {
+    let step = context.workflow.steps[position]
+    let .Some(action) = context.catalog.lookup(step.action) else {
+        fail refusal("E_PLAN_ACTION", step.id)
+    }
+    action
+}
+
+fn effect_key(context: RunContext, position: u64) -> str {
+    "${context.lease.run_id}.${context.workflow.steps[position].id}"
+}
+
+fn decode_outputs(records: Vec<StepRecord>) -> Vec<Map<str, Scalar>> fails { Refusal } {
+    let outputs: Vec<Map<str, Scalar>> = Vec.new()
+    for record in records {
+        outputs.push(decode_output(record)?)
+    }
+    move outputs
+}
+
+fn decode_output(record: StepRecord) -> Map<str, Scalar> fails { Refusal } {
+    if record.output == "" { return Map.new() }
+    decode_values(record.output)?
+}

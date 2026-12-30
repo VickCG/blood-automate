@@ -1,0 +1,34 @@
+namespace automate
+
+fn run_command(arguments: Vec<str>) -> u8
+    needs {
+        std.sys.Fs, std.sys.Stdio, std.sys.Process, std.sys.Clock, std.sys.Random,
+        ProcessSignals, ActionGateway
+    } {
+    try {
+        dispatch_command(arguments)?
+    } catch {
+        Refusal { code, subject } => report_code(code, subject),
+        std.os.Errno => report_code("E_SYSTEM", "system"),
+        std.sys.IoError => report_code("E_STATE_IO", "state"),
+        std.Malformed => report_code("E_SYSTEM", "system"),
+        failure => report_code(state_error_code(failure), "state"),
+    }
+}
+
+fn dispatch_command(arguments: Vec<str>) -> u8
+    needs {
+        std.sys.Fs, std.sys.Stdio, std.sys.Process, std.sys.Clock, std.sys.Random,
+        ProcessSignals, ActionGateway
+    }
+    fails { bsqlite.Error, Refusal, std.os.Errno, std.sys.IoError, std.Malformed } {
+    match arguments[0] {
+        "validate" => validate_command(arguments)?,
+        "run" => start_run(arguments)?,
+        "resume" => resume_run(arguments)?,
+        "inspect" => inspect_run(arguments)?,
+        "cancel" => cancel_run(arguments)?,
+        "prune" => prune_runs(arguments)?,
+        _ => report_usage(),
+    }
+}

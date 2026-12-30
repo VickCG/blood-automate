@@ -1,0 +1,59 @@
+namespace automate
+
+struct Report {
+    run_id: str
+    is_new: Option<bool>
+}
+
+fn render_report(mut db: bsqlite.Database, report: Report)
+    -> (str, u8) needs { std.sys.Fs } fails { bsqlite.Error, Refusal } {
+    let run = find_run(mut db, report.run_id)?
+    let records = load_steps(mut db, report.run_id)?
+    let object = std.json.object()
+    object.push("contract", std.json.Value.from_i64(OUTPUT_CONTRACT.to_i64()))
+    object.push("run_id", json_text(run.run_id))
+    object.push("workflow", json_text(run.workflow_id))
+    object.push("revision", std.json.Value.from_i64(run.revision.to_i64()))
+    object.push("status", json_text(run.status))
+    object.push("cancel_requested", .Bool { value: run.is_cancel_requested })
+    if report.is_new is .Some(is_new) {
+        object.push("created", .Bool { value: is_new })
+    }
+    object.push("steps", steps_value(records)?)
+    (std.json.encode(object.finish()), status_exit(run.status))
+}
+
+fn steps_value(records: Vec<StepRecord>) -> std.json.Value fails { Refusal } {
+    let items: buf<std.json.Value> = std.buf.new<std.json.Value>()
+    for record in records {
+        items.push(step_value(record)?)
+    }
+    std.json.Value.List { items: move items }
+}
+
+fn step_value(record: StepRecord) -> std.json.Value fails { Refusal } {
+    let outputs = decode_output(record)?
+    let ordered = [name.clone() for name in outputs.keys_view()]
+    ordered.sort()
+    let object = std.json.object()
+    object.push("id", json_text(record.step_id))
+    object.push("status", json_text(step_status_name(record.status)))
+    object.push("attempt", std.json.Value.from_i64(record.attempt.to_i64()))
+    object.push("code", json_text(record.code))
+    object.push("output", object_from(outputs, ordered))
+    object.finish()
+}
+
+fn status_exit(status: str) -> u8 {
+    match status {
+        "needs_attention" => EXIT_ATTENTION,
+        "failed" | "stopped" | "cancelled" => EXIT_FAILURE,
+        _ => EXIT_OK,
+    }
+}
+
+fn print_report(mut db: bsqlite.Database, report: Report)
+    -> u8 needs { std.sys.Fs, std.sys.Stdio } fails { bsqlite.Error, Refusal } {
+    let (text, status) = render_report(mut db, report)?
+    finish_with(text, status)
+}

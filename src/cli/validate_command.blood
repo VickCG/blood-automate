@@ -9,14 +9,11 @@ struct ValidationReport {
     order: Vec<str>
 }
 
-fn run_validate(path: str) -> u8 needs { std.sys.Fs, std.sys.Stdio } {
-    try {
-        let content = read_bounded_text(path, MAX_PLAN_BYTES)?
-        let workflow = parse_workflow(content, builtin_catalog())?
-        finish_with(describe_workflow(workflow, content), EXIT_OK)
-    } catch {
-        Refusal { code, subject } => report_refusal(refusal(code, subject), EXIT_USAGE),
-    }
+fn validate_command(arguments: Vec<str>)
+    -> u8 needs { std.sys.Fs, std.sys.Stdio } fails { Refusal } {
+    let options = parse_options(arguments, ["--actions"])?
+    let plan = load_plan(options)?
+    finish_with(describe_workflow(plan.workflow, plan.source), EXIT_OK)
 }
 
 fn describe_workflow(workflow: Workflow, content: str) -> str {
@@ -25,10 +22,4 @@ fn describe_workflow(workflow: Workflow, content: str) -> str {
         contract: OUTPUT_CONTRACT, valid: true, workflow: workflow.id.clone(),
         digest: digest_text(content), order: move order
     })
-}
-
-fn builtin_catalog() -> Map<str, Action> {
-    let catalog: Map<str, Action> = Map.new()
-    catalog.insert("local.record", local_record())
-    move catalog
 }

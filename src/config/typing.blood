@@ -52,14 +52,6 @@ fn check_output(action: Action, field: str, kind: FieldType) fails { Refusal } {
     if !(output.kind == kind) { fail refusal("E_PLAN_TYPE", action.name) }
 }
 
-fn index_fields(fields: Vec<FieldSpec>) -> Map<str, FieldType> {
-    let index: Map<str, FieldType> = Map.new()
-    for field in fields {
-        index.insert(field.name.clone(), field.kind)
-    }
-    move index
-}
-
 fn find_field(fields: Vec<FieldSpec>, name: str) -> Option<FieldSpec> {
     for field in fields {
         if field.name == name {

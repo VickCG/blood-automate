@@ -1,0 +1,11 @@
+namespace automate
+
+pub layer ActionGateway.Registered: ActionGateway {
+    fn advance(call: ActionCall, results: Vec<ProcessResult>) -> ActionStep {
+        match call.action.connector {
+            .Local => .Finish(run_local(call)),
+            .Tool(target) => advance_tool(call, target, results),
+            .BloodEtl(_) => .Finish(bare_reply(.Failed, "E_CONNECTOR_UNAVAILABLE")),
+        }
+    }
+}

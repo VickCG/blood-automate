@@ -1,0 +1,32 @@
+namespace automate
+
+fn save_step(mut db: bsqlite.Database, run_id: str, record: StepRecord)
+    needs { std.sys.Fs } fails { bsqlite.Error, Refusal } {
+    let update = "UPDATE steps SET status = ?3, attempt = ?4, wake_ms = ?5, deadline_ms = ?6, handle = ?7, output = ?8, code = ?9, worker = ?10 WHERE run_id = ?1 AND position = ?2"
+    let changed = execute(mut db, update, [
+        text_value(run_id), int_value(record.position),
+        text_value(step_status_name(record.status)), int_value(record.attempt),
+        int_value(record.wake_ms), int_value(record.deadline_ms), text_value(record.handle),
+        text_value(record.output), text_value(record.code), text_value(record.worker)
+    ])?
+    if changed != 1 { fail refusal("E_STATE_CORRUPT", "step") }
+}
+
+fn move_step(mut record: StepRecord, event: StepEvent, code: str) fails { Refusal } {
+    let .Some(status) = next_step_status(record.status, event) else {
+        fail refusal("E_TRANSITION", record.step_id)
+    }
+    record.status = status
+    record.code = code.clone()
+    record.wake_ms = 0
+}
+
+fn commit_step(mut db: bsqlite.Database, run_id: str, record: StepRecord)
+    needs { std.sys.Fs, std.sys.Clock } fails { bsqlite.Error, Refusal } {
+    save_step(mut db, run_id, record)?
+    let kind = "step_${step_status_name(record.status)}"
+    append_event(mut db, run_id, Note {
+        kind: move kind, step_id: record.step_id.clone(), code: record.code.clone(),
+        at_ms: now_ms()
+    })?
+}

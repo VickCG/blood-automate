@@ -1,0 +1,46 @@
+namespace automate
+
+fn update_owned(mut db: bsqlite.Database, context: RunContext, record: StepRecord)
+    needs { std.sys.Fs, std.sys.Clock } fails { bsqlite.Error, Refusal } {
+    db.transaction_immediate { mut tx =>
+        require_token(mut tx, context.lease)?
+        commit_step(mut tx, context.lease.run_id, record)?
+    }?
+}
+
+fn await_worker(mut db: bsqlite.Database, context: RunContext, move record: StepRecord)
+    needs { std.sys.Fs, std.sys.Clock } fails { bsqlite.Error, Refusal } {
+    if now_ms() >= record.deadline_ms {
+        move_step(mut record, .Unresolvable, "E_WORKER_ALIVE")?
+        return update_owned(mut db, context, record)?
+    }
+    if record.status != .Reconciling { move_step(mut record, .OutcomeUnknown, "")? }
+    record.code = "E_WORKER_ALIVE"
+    record.wake_ms = now_ms() + LOOKUP_DELAY_MS
+    update_owned(mut db, context, record)?
+}
+
+fn abandon_step(mut db: bsqlite.Database, context: RunContext, move record: StepRecord)
+    needs { std.sys.Fs, std.sys.Clock } fails { bsqlite.Error, Refusal } {
+    move_step(mut record, .Unresolvable, "E_OUTCOME_UNKNOWN")?
+    update_owned(mut db, context, record)?
+}
+
+fn begin_lookup(mut db: bsqlite.Database, context: RunContext, move record: StepRecord)
+    needs { std.sys.Fs, std.sys.Clock } fails { bsqlite.Error, Refusal } {
+    if record.status == .Reconciling { return }
+    move_step(mut record, .OutcomeUnknown, "reconciling")?
+    record.worker = ""
+    update_owned(mut db, context, record)?
+}
+
+fn reopen_blocked(mut db: bsqlite.Database, context: RunContext)
+    needs { std.sys.Fs, std.sys.Clock } fails { bsqlite.Error, Refusal } {
+    let records = load_steps(mut db, context.lease.run_id)?
+    for record in records {
+        if record.status != .NeedsAttention { continue }
+        let action = step_action(context, record.position)?
+        if !action.can_lookup { continue }
+        begin_lookup(mut db, context, record.clone())?
+    }
+}

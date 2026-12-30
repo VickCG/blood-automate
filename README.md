@@ -1,6 +1,6 @@
 # blood-automate
 
-Self-hosted workflow automation for small servers, in early development. The first workflow will coordinate a customer import through the public Blood ETL interface. The executable currently validates [workflow files](docs/workflows.md); it does not run them yet.
+Self-hosted workflow automation for small servers, in early development. The executable validates [workflow files](docs/workflows.md), [runs them and recovers](docs/running.md) after a crash, and calls external systems only through [registered programs](docs/actions.md). Blood ETL is used through its public command line. There is no scheduler yet: a run advances while `run` or `resume` is executing.
 
 ## Build
 
@@ -28,7 +28,6 @@ The [shared structure rules](.claude/rules/project-structure.md) define the depe
 | --- | --- |
 | src/core | Workflow types, state transitions, limits and errors |
 | src/config | Workflow plan validation and compilation |
-| src/formats | Record and event encoding |
 | src/transforms | Pure field selection and conditions |
 | src/storage | Durable execution state and recovery |
 | src/runner | Scheduling, retries, leases and checkpoints |

@@ -1,0 +1,68 @@
+namespace automate
+
+fn start_run(arguments: Vec<str>) -> u8
+    needs {
+        std.sys.Fs, std.sys.Stdio, std.sys.Process, std.sys.Clock, std.sys.Random,
+        ProcessSignals, ActionGateway
+    }
+    fails { bsqlite.Error, Refusal, std.os.Errno, std.sys.IoError, std.Malformed } {
+    let options = parse_options(arguments, [
+        "--state", "--actions", "--input", "--key", "--wait-seconds", "--lease-seconds"
+    ])?
+    let pace = read_pace(options)?
+    let plan = load_plan(options)?
+    let run_input = load_run_input(options)?
+    check_run_input(plan.workflow, plan.catalog, run_input)?
+    let db = open_state(required_flag(options, "--state")?)?
+    defer bsqlite.Database.close(move db)
+
+    let fresh_id = random_identifier()?
+    let submitted = submit_run(mut db, Submission {
+        workflow: plan.workflow.clone(), signature: signature_of(plan.workflow, plan.catalog),
+        source: plan.source.clone(), input: canonical_values(run_input),
+        request_key: flag_or(options, "--key", fresh_id)
+    }, fresh_id)?
+    let target = Target { run_id: submitted.run_id.clone(), pace: pace, is_resuming: false }
+    drive_unless_busy(mut db, move plan, target)?
+    print_report(mut db, Report {
+        run_id: submitted.run_id.clone(), is_new: .Some(submitted.is_new)
+    })?
+}
+
+fn drive_unless_busy(mut db: bsqlite.Database, move plan: Plan, target: Target)
+    needs {
+        std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Random, ProcessSignals, ActionGateway
+    }
+    fails { bsqlite.Error, Refusal, std.os.Errno, std.sys.IoError, std.Malformed } {
+    try {
+        drive_target(mut db, move plan, target)?
+    } catch {
+        Refusal { code, subject } => {
+            if code != "E_BUSY" { fail refusal(code, subject) }
+        },
+        _ => ?,
+    }
+}
+
+fn resume_run(arguments: Vec<str>) -> u8
+    needs {
+        std.sys.Fs, std.sys.Stdio, std.sys.Process, std.sys.Clock, std.sys.Random,
+        ProcessSignals, ActionGateway
+    }
+    fails { bsqlite.Error, Refusal, std.os.Errno, std.sys.IoError, std.Malformed } {
+    let options = parse_options(arguments, [
+        "--state", "--actions", "--wait-seconds", "--lease-seconds"
+    ])?
+    let pace = read_pace(options)?
+    let run_id = single_operand(options)?
+    let catalog = load_catalog(options)?
+    let db = open_existing(options)?
+    defer bsqlite.Database.close(move db)
+
+    let run = find_run(mut db, run_id)?
+    let definition = load_definition(mut db, run)?
+    let plan = compile_plan(definition.source, move catalog)?
+    let target = Target { run_id: run_id.clone(), pace: pace, is_resuming: true }
+    drive_target(mut db, move plan, target)?
+    print_report(mut db, Report { run_id: run_id.clone(), is_new: .None })?
+}

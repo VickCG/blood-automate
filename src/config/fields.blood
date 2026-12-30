@@ -1,0 +1,56 @@
+namespace automate
+
+fn parse_fields(document: yaml.Doc, members: Map<str, yaml.NodeId>, side: str)
+    -> Vec<FieldSpec> fails { Refusal } {
+    let fields: Vec<FieldSpec> = Vec.new()
+    let .Some(node) = members.lookup(side) else { return move fields }
+    let declared = read_members(document, node, "action.fields")?
+    if declared.len() > MAX_FIELDS { fail refusal("E_PLAN_LIMIT", "action.fields") }
+
+    let names = [name.clone() for name in declared.keys_view()]
+    names.sort()
+    for name in names {
+        let value = require_member(declared, name, "action.fields")?
+        fields.push(parse_field(document, value, name)?)
+    }
+    move fields
+}
+
+fn parse_field(document: yaml.Doc, node: yaml.NodeId, name: str)
+    -> FieldSpec fails { Refusal } {
+    if document.kind(node) is .Scalar {
+        let kind = parse_kind(document, node)?
+        return FieldSpec { name: name.clone(), kind: kind, allowed: [] }
+    }
+    let members = read_members(document, node, "action.field")?
+    require_keys(members, ["type", "values"], "action.field")?
+    let kind = parse_kind(document, require_member(members, "type", "action.field")?)?
+    let allowed = parse_allowed(document, members)?
+    if allowed.len() != 0 && kind != .Text {
+        fail refusal("E_PLAN_TYPE", "action.field.values")
+    }
+    FieldSpec { name: name.clone(), kind: kind, allowed: move allowed }
+}
+
+fn parse_kind(document: yaml.Doc, node: yaml.NodeId) -> FieldType fails { Refusal } {
+    let text = read_text(document, node, "action.field.type")?
+    match text {
+        "string" => .Text,
+        "integer" => .Integer,
+        "boolean" => .Boolean,
+        "any" => .Any,
+        _ => { fail refusal("E_PLAN_VALUE", "action.field.type") },
+    }
+}
+
+fn parse_allowed(document: yaml.Doc, members: Map<str, yaml.NodeId>)
+    -> Vec<str> fails { Refusal } {
+    let allowed: Vec<str> = Vec.new()
+    let .Some(node) = members.lookup("values") else { return move allowed }
+    let items = read_items(document, node, "action.field.values")?
+    if items.len() > MAX_FIELDS { fail refusal("E_PLAN_LIMIT", "action.field.values") }
+    for item in items {
+        allowed.push(read_name(document, item, "action.field.values")?)
+    }
+    move allowed
+}

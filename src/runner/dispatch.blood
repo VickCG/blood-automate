@@ -1,0 +1,27 @@
+namespace automate
+
+const MAX_INVOCATIONS: u64 = 6
+
+fn perform_call(mut db: bsqlite.Database, context: RunContext, request: Claim)
+    -> ActionReply
+    needs { std.sys.Fs, std.sys.Process, std.sys.Clock, ProcessSignals, ActionGateway } {
+    let step = context.workflow.steps[request.position]
+    let results: Vec<ProcessResult> = Vec.new()
+
+    while results.len() <= MAX_INVOCATIONS {
+        match ActionGateway.advance(request.call, results) {
+            .Finish(reply) => { return reply },
+            .Invoke(invocation) => {
+                let next = Supervision {
+                    invocation: move invocation,
+                    watch: Watch {
+                        position: request.position, operation: request.call.operation,
+                        timeout_ms: step.timeout_seconds * 1000
+                    }
+                }
+                results.push(supervise(mut db, context, next))
+            },
+        }
+    }
+    bare_reply(.Unknown, "E_ADAPTER_STEPS")
+}

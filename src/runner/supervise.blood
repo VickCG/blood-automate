@@ -1,0 +1,96 @@
+namespace automate
+
+const READ_SLICE_NS: u64 = 50_000_000
+const STOP_GRACE_MS: u64 = 2000
+const HEARTBEAT_MS: u64 = 1000
+const STDERR_TAIL_BYTES: u64 = 4096
+
+@derive(Copy)
+pub struct Watch {
+    pub position: u64
+    pub operation: Operation
+    pub timeout_ms: u64
+}
+
+pub struct Capture {
+    pub output: std.bytes.Bytes
+    pub errors: std.bytes.Bytes
+    pub is_overflowed: bool
+}
+
+fn new_capture() -> Capture {
+    Capture {
+        output: std.bytes.Bytes.new(), errors: std.bytes.Bytes.new(), is_overflowed: false
+    }
+}
+
+fn monotonic_ms() -> u64 needs { std.sys.Clock } {
+    std.sys.Clock.now() / 1_000_000
+}
+
+fn keep_output(mut capture: Capture, chunk: std.bytes.Bytes) {
+    let room = MAX_RESULT_BYTES - std.num.min(capture.output.len(), MAX_RESULT_BYTES)
+    if chunk.len() > room { capture.is_overflowed = true }
+    capture.output.push_bytes(chunk.view_of()[0u64..std.num.min(room, chunk.len())])
+}
+
+fn keep_errors(mut capture: Capture, chunk: std.bytes.Bytes) {
+    capture.errors.push_bytes(chunk.view_of())
+    if capture.errors.len() <= STDERR_TAIL_BYTES { return }
+    let tail = std.bytes.Bytes.new()
+    tail.push_bytes(capture.errors.view_of()[capture.errors.len() - STDERR_TAIL_BYTES..])
+    capture.errors = move tail
+}
+
+fn drain_output(mut child: std.sys.IoChild, mut capture: Capture, wait_ns: u64) -> bool {
+    let chunk = std.bytes.Bytes.new()
+    try {
+        let count = child.read_stdout_within(mut chunk, wait_ns)?
+        keep_output(mut capture, chunk)
+        count == 0
+    } catch {
+        std.sys.IoError => { false }
+    }
+}
+
+fn drain_errors(mut child: std.sys.IoChild, mut capture: Capture) -> bool {
+    let chunk = std.bytes.Bytes.new()
+    try {
+        let count = child.read_stderr_within(mut chunk, 0)?
+        keep_errors(mut capture, chunk)
+        count == 0
+    } catch {
+        std.sys.IoError => { false }
+    }
+}
+
+fn has_exited(mut child: std.sys.IoChild) -> bool {
+    try {
+        child.try_wait()? is .Some(_)
+    } catch {
+        std.sys.IoError => { false }
+    }
+}
+
+fn drain_remaining(mut child: std.sys.IoChild, mut capture: Capture)
+    needs { std.sys.Clock } {
+    let give_up = monotonic_ms() + STOP_GRACE_MS
+    while monotonic_ms() < give_up {
+        let output_done = drain_output(mut child, mut capture, READ_SLICE_NS)
+        let errors_done = drain_errors(mut child, mut capture)
+        if output_done && errors_done { return }
+    }
+}
+
+fn result_text(bytes: std.bytes.Bytes) -> str {
+    let copy = std.bytes.Bytes.new()
+    copy.push_bytes(bytes.view_of())
+    copy.into_str_lossy()
+}
+
+fn process_result(ending: Ending, capture: Capture) -> ProcessResult {
+    ProcessResult {
+        ending: ending, stdout: result_text(capture.output),
+        is_overflowed: capture.is_overflowed, stderr_tail: result_text(capture.errors)
+    }
+}

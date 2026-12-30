@@ -1,0 +1,75 @@
+namespace automate
+
+const MAX_RUN_EVENTS: u64 = 1000
+
+pub struct Note {
+    pub kind: str
+    pub step_id: str
+    pub code: str
+    pub at_ms: u64
+}
+
+fn append_event(mut db: bsqlite.Database, run_id: str, entry: Note)
+    needs { std.sys.Fs } fails { bsqlite.Error, Refusal } {
+    let next = "SELECT coalesce(max(sequence), 0) FROM events WHERE run_id = ?1"
+    let rows = select_rows(mut db, next, [text_value(run_id)])?
+    let sequence = number_at(rows, 0, 0)? + 1
+    if sequence > MAX_RUN_EVENTS { return }
+
+    let kind = if sequence == MAX_RUN_EVENTS { "events_truncated" } else { entry.kind.clone() }
+    let insert = "INSERT INTO events VALUES (?1, ?2, ?3, ?4, ?5, ?6)"
+    let _ = execute(mut db, insert, [
+        text_value(run_id), int_value(sequence), int_value(entry.at_ms), text_value(kind),
+        text_value(entry.step_id), text_value(entry.code)
+    ])?
+}
+
+pub struct Attempt {
+    pub run_id: str
+    pub position: u64
+    pub attempt: u64
+    pub token: u64
+}
+
+fn open_attempt(mut db: bsqlite.Database, attempt: Attempt, now_ms: u64)
+    needs { std.sys.Fs } fails { bsqlite.Error } {
+    let insert = "INSERT OR REPLACE INTO attempts VALUES (?1, ?2, ?3, ?4, ?5, 0, '', '')"
+    let _ = execute(mut db, insert, [
+        text_value(attempt.run_id), int_value(attempt.position), int_value(attempt.attempt),
+        int_value(attempt.token), int_value(now_ms)
+    ])?
+}
+
+fn close_attempt(mut db: bsqlite.Database, attempt: Attempt, entry: Note)
+    needs { std.sys.Fs } fails { bsqlite.Error } {
+    let update = "UPDATE attempts SET ended_ms = ?4, outcome = ?5, code = ?6 WHERE run_id = ?1 AND position = ?2 AND attempt = ?3 AND ended_ms = 0"
+    let _ = execute(mut db, update, [
+        text_value(attempt.run_id), int_value(attempt.position), int_value(attempt.attempt),
+        int_value(entry.at_ms), text_value(entry.kind), text_value(entry.code)
+    ])?
+}
+
+priv fn fill_history(directory: str, events: u64)
+    -> str needs { std.sys.Fs } fails { bsqlite.Error, std.sys.IoError, Refusal } {
+    let db = open_state(directory)?
+    errdefer bsqlite.Database.close(move db)
+    db.transaction_immediate { mut tx =>
+        for position in 0..events {
+            append_event(mut tx, "run", Note { kind: "step", step_id: "a", code: "", at_ms: 0 })?
+        }
+    }?
+    let summary = "SELECT count(*) || ' ' || max(sequence) || ' ' || (SELECT kind FROM events ORDER BY sequence DESC LIMIT 1) FROM events"
+    let rows = select_rows(mut db, summary, [])?
+    let found = text_at(rows, 0, 0)?
+    bsqlite.Database.close(move db)
+    found
+}
+
+test "a run keeps a bounded history and says when it was cut" {
+    provide { std.sys.Host } {
+        let scratch = std.r#test.TempDir.new()?
+        defer std.r#test.TempDir.close(move scratch)?
+        let directory = scratch.join("state")?
+        assert fill_history(directory, MAX_RUN_EVENTS + 5)? == "1000 1000 events_truncated"
+    }
+}

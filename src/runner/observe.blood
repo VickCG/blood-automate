@@ -1,0 +1,80 @@
+namespace automate
+
+fn relevant_order(order: Order, operation: Operation) -> Order {
+    if order == .Cancel && operation != .Perform { return .Continue }
+    order
+}
+
+fn decide_stop(order: Order, deadline_ms: u64) -> Option<Ending> needs { std.sys.Clock } {
+    if order == .Cancel || order == .Abandon { return .Some(.Cancelled) }
+    if monotonic_ms() >= deadline_ms { return .Some(.TimedOut) }
+    .None
+}
+
+fn watch_child(mut db: bsqlite.Database, context: RunContext, mut watched: Watched)
+    needs { std.sys.Fs, std.sys.Clock, ProcessSignals } {
+    let deadline_ms = monotonic_ms() + watched.timeout_ms
+    while !has_exited(mut watched.child) {
+        let _ = drain_output(mut watched.child, mut watched.capture, READ_SLICE_NS)
+        let _ = drain_errors(mut watched.child, mut watched.capture)
+        let order = relevant_order(next_order(mut db, context, mut watched), watched.operation)
+        if decide_stop(order, deadline_ms) is .Some(ending) {
+            stop_child(mut watched.child, mut watched.capture)
+            watched.stopped_as = .Some(ending)
+            return
+        }
+    }
+}
+
+fn next_order(mut db: bsqlite.Database, context: RunContext, mut watched: Watched)
+    -> Order needs { std.sys.Fs, std.sys.Clock } {
+    if monotonic_ms() < watched.next_beat_ms { return .Continue }
+    watched.next_beat_ms = monotonic_ms() + HEARTBEAT_MS
+    heartbeat(mut db, context)
+}
+
+pub linear struct Watched {
+    pub child: std.sys.IoChild
+    pub capture: Capture
+    pub operation: Operation
+    pub timeout_ms: u64
+    pub next_beat_ms: u64
+    pub stopped_as: Option<Ending>
+}
+
+fn supervise(mut db: bsqlite.Database, context: RunContext, request: Supervision)
+    -> ProcessResult needs { std.sys.Fs, std.sys.Process, std.sys.Clock, ProcessSignals } {
+    let started = spawn_child(request.invocation)
+    let .Some(child) = move started else {
+        return process_result(.NotStarted, new_capture())
+    }
+    let watched = Watched {
+        child: move child, capture: new_capture(), operation: request.watch.operation,
+        timeout_ms: request.watch.timeout_ms, next_beat_ms: 0, stopped_as: .None
+    }
+    let worker = Worker { pid: watched.child.pid(), position: request.watch.position }
+    let recorded = try record_worker(mut db, context, worker)
+    if recorded is .Ok(true) {
+        let _ = feed_input(mut watched.child, request.invocation.input)
+        watch_child(mut db, context, mut watched)
+    } else {
+        stop_child(mut watched.child, mut watched.capture)
+        watched.stopped_as = .Some(.Cancelled)
+    }
+    conclude(move watched)
+}
+
+pub struct Supervision {
+    pub invocation: Invocation
+    pub watch: Watch
+}
+
+fn conclude(move watched: Watched)
+    -> ProcessResult needs { std.sys.Process, std.sys.Clock } {
+    let Watched {
+        child, capture, operation: _, timeout_ms: _, next_beat_ms: _, stopped_as
+    } = move watched
+    drain_remaining(mut child, mut capture)
+    let ended = finish_child(move child)
+    process_result(stopped_as ?? ended, capture)
+}

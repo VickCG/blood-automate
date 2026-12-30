@@ -1,0 +1,36 @@
+namespace automate
+
+const TOOL_PROTOCOL: i64 = 1
+const TOOL_DIRECTORY: str = "/"
+
+fn advance_tool(call: ActionCall, target: ToolTarget, results: Vec<ProcessResult>) -> ActionStep {
+    if results.len() == 0 {
+        return .Invoke(Invocation {
+            program: target.program.clone(), arguments: target.arguments.clone(),
+            directory: TOOL_DIRECTORY, input: tool_request(call)
+        })
+    }
+    .Finish(tool_reply(results[0]))
+}
+
+fn operation_name(operation: Operation) -> str {
+    match operation {
+        .Perform => "perform",
+        .Poll => "poll",
+        .Lookup => "lookup",
+    }
+}
+
+fn tool_request(call: ActionCall) -> str {
+    let ordered = [name.clone() for name in call.inputs.keys_view()]
+    ordered.sort()
+    let object = std.json.object()
+    object.push("protocol", std.json.Value.from_i64(TOOL_PROTOCOL))
+    object.push("operation", json_text(operation_name(call.operation)))
+    object.push("action", json_text(call.action.name))
+    object.push("request_key", json_text(call.request_key))
+    object.push("handle", json_text(call.handle))
+    object.push("attempt", std.json.Value.from_i64(call.attempt.to_i64()))
+    object.push("input", object_from(call.inputs, ordered))
+    std.json.encode(object.finish())
+}

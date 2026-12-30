@@ -1,0 +1,44 @@
+namespace automate
+
+fn schedule_retry(mut record: StepRecord, code: str, jitter: u64)
+    needs { std.sys.Clock } fails { Refusal } {
+    if is_retry_forbidden(code) {
+        move_step(mut record, .PermanentFailure, code)?
+        return
+    }
+    let wake = now_ms() + retry_delay_ms(record.attempt, jitter)
+    if wake >= record.deadline_ms {
+        move_step(mut record, .PermanentFailure, "E_DEADLINE")?
+        return
+    }
+    move_step(mut record, .RetryableFailure, code)?
+    record.wake_ms = wake
+}
+
+fn redo_step(mut subject: Subject, jitter: u64) needs { std.sys.Clock } fails { Refusal } {
+    if subject.is_cancel_requested {
+        move_step(mut subject.record, .Cancelled, "cancel_requested")?
+        return
+    }
+    if now_ms() >= subject.record.deadline_ms {
+        move_step(mut subject.record, .PermanentFailure, "E_DEADLINE")?
+        return
+    }
+    move_step(mut subject.record, .ProvenAbsent, "no_prior_effect")?
+}
+
+fn hold_step(mut subject: Subject, code: str) needs { std.sys.Clock } fails { Refusal } {
+    let is_waiting = subject.record.status == .Waiting
+    if subject.is_cancel_requested {
+        move_step(mut subject.record, .Unresolvable, "E_CANCEL_PENDING")?
+        return
+    }
+    if now_ms() >= subject.record.deadline_ms {
+        let event: StepEvent = if is_waiting { .Denied } else { .Unresolvable }
+        move_step(mut subject.record, event, "E_DEADLINE")?
+        return
+    }
+    subject.record.code = code.clone()
+    let delay = if is_waiting { subject.action.poll_seconds * 1000 } else { LOOKUP_DELAY_MS }
+    subject.record.wake_ms = now_ms() + delay
+}

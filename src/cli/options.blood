@@ -1,0 +1,88 @@
+namespace automate
+
+const SWITCH_VALUE: str = "true"
+
+pub struct Options {
+    pub operands: Vec<str>
+    pub flags: Map<str, str>
+}
+
+fn parse_options(arguments: Vec<str>, allowed: Vec<str>) -> Options fails { Refusal } {
+    let options = Options { operands: Vec.new(), flags: Map.new() }
+    let pending = ""
+    for position in 1..arguments.len() {
+        pending = read_argument(mut options, arguments[position], PendingFlag {
+            name: pending.clone(), allowed: allowed.clone()
+        })?
+    }
+    if pending != "" { fail refusal("E_USAGE", pending) }
+    move options
+}
+
+struct PendingFlag {
+    name: str
+    allowed: Vec<str>
+}
+
+fn read_argument(mut options: Options, argument: str, flag: PendingFlag)
+    -> str fails { Refusal } {
+    if flag.name != "" {
+        store_flag(mut options, flag.name, argument)?
+        return ""
+    }
+    if !argument.starts_with("--") {
+        options.operands.push(argument.clone())
+        return ""
+    }
+    if !flag.allowed.contains(argument) { fail refusal("E_USAGE", argument) }
+    if argument != "--text" { return argument.clone() }
+    store_flag(mut options, argument, SWITCH_VALUE)?
+    ""
+}
+
+fn store_flag(mut options: Options, name: str, value: str) fails { Refusal } {
+    if options.flags.contains(name) { fail refusal("E_USAGE", name) }
+    options.flags.insert(name.clone(), value.clone())
+}
+
+fn single_operand(options: Options) -> str fails { Refusal } {
+    if options.operands.len() != 1 { fail refusal("E_USAGE", "operand") }
+    options.operands[0].clone()
+}
+
+fn required_flag(options: Options, name: str) -> str fails { Refusal } {
+    let .Some(value) = options.flags.lookup(name) else { fail refusal("E_USAGE", name) }
+    value.clone()
+}
+
+fn flag_or(options: Options, name: str, fallback: str) -> str {
+    let .Some(value) = options.flags.lookup(name) else { return fallback.clone() }
+    value.clone()
+}
+
+fn number_flag(options: Options, limit: Bound) -> u64 fails { Refusal } {
+    let .Some(text) = options.flags.lookup(limit.name) else { return limit.fallback }
+    let parsed: Option<u64> = try std.num.parse_u64(text)
+    let .Some(value) = parsed else { fail refusal("E_USAGE", limit.name) }
+    if value > limit.maximum { fail refusal("E_USAGE", limit.name) }
+    value
+}
+
+priv fn refused(arguments: Vec<str>) -> bool {
+    try {
+        let _ = parse_options(arguments, ["--state", "--text"])?
+        false
+    } catch {
+        Refusal { .. } => true,
+    }
+}
+
+test "options keep operands and flags apart and refuse what is unknown" {
+    let options = parse_options(["run", "a.yaml", "--state", "dir", "--text"], [
+        "--state", "--text"
+    ])?
+    assert single_operand(options)? == "a.yaml" && required_flag(options, "--state")? == "dir"
+    assert flag_or(options, "--text", "") == "true" && flag_or(options, "--key", "k") == "k"
+    assert refused(["run", "--nope", "x"]) && refused(["run", "--state"])
+    assert refused(["run", "--state", "a", "--state", "b"])
+}
