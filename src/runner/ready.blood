@@ -1,0 +1,33 @@
+namespace automate
+
+@derive(Copy)
+pub struct Readiness {
+    pub now_ms: u64
+    pub is_cancelling: bool
+}
+
+fn is_unblocked(workflow: Workflow, records: Vec<StepRecord>, position: u64) -> bool {
+    if records[position].status != .Pending { return false }
+    for upstream in workflow.steps[position].needs {
+        if !is_settled_step(records[upstream].status) { return false }
+    }
+    true
+}
+
+fn next_position(workflow: Workflow, records: Vec<StepRecord>, readiness: Readiness)
+    -> Option<u64> {
+    for position in workflow.order {
+        let record = records[position]
+        if is_due(record, readiness.now_ms, readiness.is_cancelling) { return .Some(position) }
+        if is_unblocked(workflow, records, position) { return .Some(position) }
+    }
+    if !readiness.is_cancelling { return .None }
+    first_open_position(records)
+}
+
+fn first_open_position(records: Vec<StepRecord>) -> Option<u64> {
+    for position in 0..records.len() {
+        if !is_settled_step(records[position].status) { return .Some(position) }
+    }
+    .None
+}

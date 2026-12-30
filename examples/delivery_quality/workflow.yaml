@@ -1,0 +1,23 @@
+version: 1
+id: verify_delivery
+trigger:
+  type: manual
+steps:
+  - id: process
+    action: blood_etl.bundle
+    input:
+      job: {from: run, field: job_handle}
+    timeout_seconds: 900
+    max_attempts: 2
+  - id: eligible
+    action: local.record
+    needs: [process]
+    when: {step: process, field: quality_status, equals: pass}
+    input:
+      result: {from: process, field: manifest_handle}
+  - id: held
+    action: local.record
+    needs: [process]
+    when: {step: process, field: quality_status, equals: hold}
+    input:
+      result: {from: process, field: manifest_handle}

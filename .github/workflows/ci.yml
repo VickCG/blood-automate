@@ -1,0 +1,54 @@
+name: CI
+on:
+  push:
+  pull_request:
+permissions:
+  contents: read
+env:
+  BLOOD_VERSION: 0.0.25
+  BLOOD_SHA256: 0c5e90877eda2a174500dbe02f37b35b0c5e771a7e60919b3eb42cb517fd7e84
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: Install Blood
+        run: |
+          archive="$RUNNER_TEMP/blood.tar.gz"
+          curl -fsSL -o "$archive" "https://github.com/anomalyco/blood/releases/download/v$BLOOD_VERSION/blood-$BLOOD_VERSION-linux-x86_64.tar.gz"
+          echo "$BLOOD_SHA256  $archive" | sha256sum -c
+          mkdir "$RUNNER_TEMP/blood"
+          tar -xzf "$archive" -C "$RUNNER_TEMP/blood"
+          echo "$RUNNER_TEMP/blood" >> "$GITHUB_PATH"
+      - run: python3 -m unittest discover -s scripts -p 'test_*.py'
+      - run: blood pkg fetch
+      - run: blood lint
+      - run: blood test
+      - run: blood build --release -o blood-automate
+      - run: python3 tests/cli_test.py ./blood-automate
+      - run: python3 tests/validate_test.py ./blood-automate
+      - run: python3 tests/run_test.py ./blood-automate
+      - run: python3 tests/recovery_test.py ./blood-automate
+      - run: python3 tests/etl_test.py ./blood-automate
+      - run: python3 tests/customer_test.py ./blood-automate
+      - run: python3 tests/serve_test.py ./blood-automate
+      - run: python3 tests/inspect_test.py ./blood-automate
+      - run: command -v strace || (sudo apt-get update && sudo apt-get install -y strace)
+      - run: python3 tests/fault_test.py ./blood-automate
+      - name: Fetch the supported Blood ETL build
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          repository: VickCG/blood-etl
+          ref: f50fe21995012e99ed5b2cf0a3601612e9825677
+          path: engine
+          persist-credentials: false
+      - name: Build Blood ETL outside this checkout
+        run: |
+          mv engine "$RUNNER_TEMP/engine"
+          cd "$RUNNER_TEMP/engine"
+          blood pkg fetch
+          blood build --release -o "$RUNNER_TEMP/blood-etl"
+      - run: python3 tests/delivery_real_test.py ./blood-automate "$RUNNER_TEMP/blood-etl"

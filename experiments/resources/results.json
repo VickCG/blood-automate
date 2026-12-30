@@ -1,0 +1,307 @@
+{
+ "source_commit": "fadbad6",
+ "blood": "0.0.25",
+ "machine": "Ubuntu 24.04 Multipass VM, x86-64 family 6 model 78, 2 vCPUs, 3.9 GiB, ext4 on a virtual disk, macOS host with 2 physical cores running other work",
+ "unlimited": [
+  {
+   "kernel": "6.8.0-155-generic",
+   "cpus": 2,
+   "memory_mib": 3909,
+   "binary_bytes": 6355360,
+   "load_before": 0.57,
+   "disk_sync_ms": {
+    "p50": 2.5,
+    "p95": 6.3,
+    "samples": 100
+   },
+   "startup_ms": {
+    "p50": 2.3,
+    "p95": 5.5,
+    "samples": 30
+   },
+   "run_one_step_ms": {
+    "p50": 40.8,
+    "p95": 82.2,
+    "samples": 50
+   },
+   "run_eleven_steps_ms": {
+    "p50": 201.9,
+    "p95": 373.6,
+    "samples": 20
+   },
+   "added_ms_per_step_median": 16.11,
+   "state_bytes_per_eleven_step_run": 13107,
+   "idle": [
+    {
+     "definitions": 10,
+     "first_tick_ms": 113,
+     "rss_kib": 8380,
+     "cpu_percent": 0.07
+    },
+    {
+     "definitions": 100,
+     "first_tick_ms": 576,
+     "rss_kib": 8944,
+     "cpu_percent": 0.13
+    },
+    {
+     "definitions": 1000,
+     "first_tick_ms": 6854,
+     "rss_kib": 14152,
+     "cpu_percent": 0.3
+    }
+   ],
+   "latency": {
+    "due_to_run_created_ms": {
+     "p50": 263.5,
+     "p95": 531,
+     "samples": 30
+    },
+    "due_to_step_running_ms": {
+     "p50": 306.5,
+     "p95": 558,
+     "samples": 30
+    }
+   },
+   "restart": {
+    "definitions": 100,
+    "restart_to_first_tick_ms": {
+     "p50": 575.1,
+     "p95": 630.2,
+     "samples": 5
+    }
+   }
+  },
+  {
+   "kernel": "6.8.0-155-generic",
+   "cpus": 2,
+   "memory_mib": 3909,
+   "binary_bytes": 6355360,
+   "load_before": 0.25,
+   "disk_sync_ms": {
+    "p50": 2.6,
+    "p95": 3.6,
+    "samples": 100
+   },
+   "startup_ms": {
+    "p50": 1.7,
+    "p95": 2.0,
+    "samples": 30
+   },
+   "run_one_step_ms": {
+    "p50": 40.9,
+    "p95": 59.1,
+    "samples": 50
+   },
+   "run_eleven_steps_ms": {
+    "p50": 175.7,
+    "p95": 293.8,
+    "samples": 20
+   },
+   "added_ms_per_step_median": 13.48,
+   "state_bytes_per_eleven_step_run": 12902,
+   "idle": [
+    {
+     "definitions": 10,
+     "first_tick_ms": 76,
+     "rss_kib": 8376,
+     "cpu_percent": 0.07
+    },
+    {
+     "definitions": 100,
+     "first_tick_ms": 379,
+     "rss_kib": 8892,
+     "cpu_percent": 0.33
+    },
+    {
+     "definitions": 1000,
+     "first_tick_ms": 4258,
+     "rss_kib": 14176,
+     "cpu_percent": 0.1
+    }
+   ],
+   "latency": {
+    "due_to_run_created_ms": {
+     "p50": 340,
+     "p95": 519,
+     "samples": 31
+    },
+    "due_to_step_running_ms": {
+     "p50": 367,
+     "p95": 543,
+     "samples": 31
+    }
+   },
+   "restart": {
+    "definitions": 100,
+    "restart_to_first_tick_ms": {
+     "p50": 371.1,
+     "p95": 376.0,
+     "samples": 5
+    }
+   }
+  }
+ ],
+ "limited": [
+  {
+   "kernel": "6.8.0-155-generic",
+   "cpus": 2,
+   "memory_mib": 3909,
+   "binary_bytes": 6355360,
+   "load_before": 0.1,
+   "disk_sync_ms": {
+    "p50": 2.6,
+    "p95": 14.4,
+    "samples": 100
+   },
+   "limit_mib": 256,
+   "ready_load": [
+    {
+     "definitions": 10,
+     "scheduler_peak_kib": 9604,
+     "scope_peak_mib": 7.6,
+     "oom_kills": 0,
+     "disk_sync_ms": {
+      "p50": 2.2,
+      "p95": 6.1,
+      "samples": 100
+     },
+     "completed_per_second": 0.2,
+     "occurrences": {
+      "started": 20
+     },
+     "runs": {
+      "succeeded": 20
+     },
+     "duplicate_runs": 0,
+     "aborted": 0,
+     "processes_left": 0
+    },
+    {
+     "definitions": 100,
+     "scheduler_peak_kib": 10876,
+     "scope_peak_mib": 10.4,
+     "oom_kills": 0,
+     "disk_sync_ms": {
+      "p50": 3.8,
+      "p95": 8.2,
+      "samples": 100
+     },
+     "completed_per_second": 2.2,
+     "occurrences": {
+      "started": 200
+     },
+     "runs": {
+      "succeeded": 200
+     },
+     "duplicate_runs": 0,
+     "aborted": 0,
+     "processes_left": 0
+    },
+    {
+     "definitions": 1000,
+     "scheduler_peak_kib": 23388,
+     "scope_peak_mib": 26.9,
+     "oom_kills": 0,
+     "disk_sync_ms": {
+      "p50": 4.0,
+      "p95": 18.8,
+      "samples": 100
+     },
+     "completed_per_second": 7.1,
+     "occurrences": {
+      "skipped_overlap": 591,
+      "started": 1409
+     },
+     "runs": {
+      "running": 764,
+      "succeeded": 645
+     },
+     "duplicate_runs": 0,
+     "aborted": 0,
+     "processes_left": 0
+    }
+   ]
+  },
+  {
+   "kernel": "6.8.0-155-generic",
+   "cpus": 2,
+   "memory_mib": 3909,
+   "binary_bytes": 6355360,
+   "load_before": 1.19,
+   "disk_sync_ms": {
+    "p50": 3.0,
+    "p95": 7.9,
+    "samples": 100
+   },
+   "limit_mib": 512,
+   "ready_load": [
+    {
+     "definitions": 10,
+     "scheduler_peak_kib": 9580,
+     "scope_peak_mib": 7.6,
+     "oom_kills": 0,
+     "disk_sync_ms": {
+      "p50": 2.2,
+      "p95": 3.4,
+      "samples": 100
+     },
+     "completed_per_second": 0.2,
+     "occurrences": {
+      "started": 20
+     },
+     "runs": {
+      "succeeded": 20
+     },
+     "duplicate_runs": 0,
+     "aborted": 0,
+     "processes_left": 0
+    },
+    {
+     "definitions": 100,
+     "scheduler_peak_kib": 10852,
+     "scope_peak_mib": 10.3,
+     "oom_kills": 0,
+     "disk_sync_ms": {
+      "p50": 4.9,
+      "p95": 12.9,
+      "samples": 100
+     },
+     "completed_per_second": 2.2,
+     "occurrences": {
+      "started": 200
+     },
+     "runs": {
+      "succeeded": 200
+     },
+     "duplicate_runs": 0,
+     "aborted": 0,
+     "processes_left": 0
+    },
+    {
+     "definitions": 1000,
+     "scheduler_peak_kib": 23900,
+     "scope_peak_mib": 27.5,
+     "oom_kills": 0,
+     "disk_sync_ms": {
+      "p50": 4.1,
+      "p95": 9.8,
+      "samples": 100
+     },
+     "completed_per_second": 7.2,
+     "occurrences": {
+      "skipped_overlap": 520,
+      "started": 1480
+     },
+     "runs": {
+      "running": 832,
+      "succeeded": 648
+     },
+     "duplicate_runs": 0,
+     "aborted": 0,
+     "processes_left": 0
+    }
+   ]
+  }
+ ]
+}

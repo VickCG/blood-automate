@@ -1,0 +1,150 @@
+namespace automate
+
+const BUSY_WAIT_NS: i64 = 10_000_000_000
+const OPEN_PAUSE_NS: i64 = 10_000_000
+const OPEN_ATTEMPTS: u64 = 1000
+const STATE_DIRECTORY_MODE: u32 = 448
+
+fn open_state(directory: str) -> bsqlite.Database
+    needs { std.sys.Fs, std.sys.Clock } fails { bsqlite.Error, std.sys.IoError, Refusal } {
+    if !std.sys.Fs.exists(directory)? {
+        std.sys.Fs.create_dir_mode(directory, STATE_DIRECTORY_MODE)?
+    }
+    for _ in 0..OPEN_ATTEMPTS {
+        let admitted = admit_state(directory)?
+        match move admitted {
+            .Some(db) => return db,
+            .None => std.sys.Clock.sleep(std.time.Duration { ns: OPEN_PAUSE_NS }),
+        }
+    }
+    fail refusal("E_STATE_BUSY", "state")
+}
+
+fn admit_state(directory: str) -> Option<bsqlite.Database>
+    needs { std.sys.Fs } fails { bsqlite.Error, Refusal } {
+    try {
+        .Some(open_prepared(directory)?)
+    } catch {
+        Refusal { code, subject } => { fail refusal(code, subject) },
+        failure => {
+            if state_error_code(failure) != "E_STATE_BUSY" { fail failure }
+            .None
+        },
+    }
+}
+
+fn open_prepared(directory: str) -> bsqlite.Database
+    needs { std.sys.Fs } fails { bsqlite.Error, Refusal } {
+    let db = bsqlite.Database.open_rw("$directory/state.db")?
+    errdefer bsqlite.Database.close(move db)
+    db.set_busy_timeout(std.time.Duration { ns: BUSY_WAIT_NS })
+    prepare_state(mut db)?
+    db
+}
+
+fn prepare_state(mut db: bsqlite.Database)
+    needs { std.sys.Fs } fails { bsqlite.Error, Refusal } {
+    let version = read_number(mut db, "PRAGMA user_version")?
+    if version > SCHEMA_VERSION { fail refusal("E_STATE_VERSION", "state") }
+    if version == 0 { refuse_foreign_tables(mut db)? }
+
+    let _ = db.exec("PRAGMA journal_mode=WAL")?
+    let _ = db.exec("PRAGMA synchronous=FULL")?
+    if version < SCHEMA_VERSION { migrate_state(mut db)? }
+}
+
+fn refuse_foreign_tables(mut db: bsqlite.Database)
+    needs { std.sys.Fs } fails { bsqlite.Error, Refusal } {
+    let version = read_number(mut db, "PRAGMA user_version")?
+    let tables = read_number(mut db, "SELECT count(*) FROM sqlite_master")?
+    if version == 0 && tables > 0 { fail refusal("E_STATE_UNKNOWN", "state") }
+}
+
+fn migrate_state(mut db: bsqlite.Database)
+    needs { std.sys.Fs } fails { bsqlite.Error, Refusal } {
+    db.transaction_immediate { mut tx =>
+        let version = read_number(mut tx, "PRAGMA user_version")?
+        if version == 0 {
+            apply_statements(mut tx, run_tables())?
+            apply_statements(mut tx, step_tables())?
+        }
+        if version < SCHEMA_VERSION {
+            apply_statements(mut tx, schedule_tables())?
+            let _ = tx.exec("PRAGMA user_version=2")?
+        }
+    }?
+}
+
+fn apply_statements(mut db: bsqlite.Database, statements: Vec<str>)
+    needs { std.sys.Fs } fails { bsqlite.Error } {
+    for statement in statements {
+        let _ = db.exec(statement)?
+    }
+}
+
+fn state_error_code(failure: bsqlite.Error) -> str {
+    match failure {
+        .Busy => "E_STATE_BUSY",
+        .Full => "E_STATE_FULL",
+        .Io => "E_STATE_IO",
+        .Corrupt | .Truncated | .InvalidHeader => "E_STATE_CORRUPT",
+        _ => "E_STATE",
+    }
+}
+
+priv fn reopen_and_query(directory: str)
+    -> u64 needs { std.sys.Fs, std.sys.Clock } fails { bsqlite.Error, std.sys.IoError, Refusal } {
+    let db = open_state(directory)?
+    errdefer bsqlite.Database.close(move db)
+    let found = find_request(mut db, "sample", "key")?
+    let unfinished = count_unfinished(mut db)?
+    bsqlite.Database.close(move db)
+    if found is .Some(_) { return unfinished + 100 }
+    unfinished
+}
+
+priv fn keep_one_run(directory: str)
+    needs { std.sys.Fs, std.sys.Clock } fails { bsqlite.Error, std.sys.IoError, Refusal } {
+    let db = open_state(directory)?
+    errdefer bsqlite.Database.close(move db)
+    let _ = db.exec("INSERT INTO runs VALUES ('r', 'sample', 1, 'key', '{}', '', '', 'waiting', 0, 1, 1, '', 0, 0, 0)")?
+    bsqlite.Database.close(move db)
+}
+
+test "state opens again with what it committed" {
+    provide { std.sys.Host } {
+        let scratch = std.r#test.TempDir.new()?
+        defer std.r#test.TempDir.close(move scratch)?
+        let directory = scratch.join("state")?
+        assert reopen_and_query(directory)? == 0
+        keep_one_run(directory)?
+        assert reopen_and_query(directory)? == 101
+    }
+}
+
+priv fn return_to_first_version(directory: str)
+    needs { std.sys.Fs, std.sys.Clock } fails { bsqlite.Error, std.sys.IoError, Refusal } {
+    let db = open_state(directory)?
+    errdefer bsqlite.Database.close(move db)
+    apply_statements(mut db, [
+        "DROP TABLE triggers", "DROP TABLE occurrences", "DROP INDEX steps_status",
+        "PRAGMA user_version=1"
+    ])?
+    bsqlite.Database.close(move db)
+}
+
+test "a first version state gains the schedule tables and keeps its runs" {
+    provide { std.sys.Host } {
+        let scratch = std.r#test.TempDir.new()?
+        defer std.r#test.TempDir.close(move scratch)?
+        let directory = scratch.join("state")?
+        keep_one_run(directory)?
+        return_to_first_version(directory)?
+        assert reopen_and_query(directory)? == 101
+
+        let db = open_state(directory)?
+        defer bsqlite.Database.close(move db)
+        assert read_number(mut db, "PRAGMA user_version")? == 2
+        assert read_number(mut db, "SELECT count(*) FROM occurrences")? == 0
+    }
+}

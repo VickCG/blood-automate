@@ -1,0 +1,64 @@
+namespace automate
+
+fn claim_run(mut db: bsqlite.Database, lease: Lease, now_ms: u64)
+    -> u64 needs { std.sys.Fs } fails { bsqlite.Error, Refusal } {
+    db.transaction_immediate { mut tx =>
+        let run = find_run(mut tx, lease.run_id)?
+        if is_held(run, lease, now_ms) { fail refusal("E_BUSY", "run") }
+        let token = run.token + 1
+        let update = "UPDATE runs SET owner = ?2, token = ?3, lease_ms = ?4 WHERE run_id = ?1"
+        let _ = execute(mut tx, update, [
+            text_value(lease.run_id), text_value(lease.owner), int_value(token),
+            int_value(now_ms + lease.ttl_ms)
+        ])?
+        token
+    }?
+}
+
+fn is_held(run: RunRecord, lease: Lease, now_ms: u64) -> bool needs { std.sys.Fs } {
+    if run.owner == "" || run.owner == lease.owner { return false }
+    if run.lease_ms <= now_ms { return false }
+    is_process_alive(run.owner)
+}
+
+fn require_token(mut db: bsqlite.Database, lease: Lease)
+    needs { std.sys.Fs } fails { bsqlite.Error, Refusal } {
+    let held = "SELECT token FROM runs WHERE run_id = ?1"
+    let rows = select_rows(mut db, held, [text_value(lease.run_id)])?
+    if rows.len() == 0 || number_at(rows, 0, 0)? != lease.token {
+        fail refusal("E_LEASE_LOST", "run")
+    }
+}
+
+fn renew_lease(mut db: bsqlite.Database, lease: Lease, now_ms: u64)
+    -> bool needs { std.sys.Fs } fails { bsqlite.Error, Refusal } {
+    let update = "UPDATE runs SET lease_ms = ?3 WHERE run_id = ?1 AND token = ?2"
+    let changed = execute(mut db, update, [
+        text_value(lease.run_id), int_value(lease.token), int_value(now_ms + lease.ttl_ms)
+    ])?
+    if changed != 1 { fail refusal("E_LEASE_LOST", "run") }
+    find_run(mut db, lease.run_id)?.is_cancel_requested
+}
+
+fn release_run(mut db: bsqlite.Database, lease: Lease)
+    needs { std.sys.Fs } fails { bsqlite.Error } {
+    let update = "UPDATE runs SET owner = '', lease_ms = 0 WHERE run_id = ?1 AND token = ?2"
+    let _ = execute(mut db, update, [text_value(lease.run_id), int_value(lease.token)])?
+}
+
+fn request_cancel(mut db: bsqlite.Database, run_id: str, now_ms: u64)
+    needs { std.sys.Fs } fails { bsqlite.Error, Refusal } {
+    db.transaction_immediate { mut tx =>
+        let run = find_run(mut tx, run_id)?
+        if run.status == "succeeded" || run.status == "failed" || run.status == "stopped" {
+            fail refusal("E_RUN_FINISHED", "run")
+        }
+        if !run.is_cancel_requested {
+            let update = "UPDATE runs SET cancel_requested = 1, wake_ms = 0 WHERE run_id = ?1"
+            let _ = execute(mut tx, update, [text_value(run_id)])?
+            append_event(mut tx, run_id, Note {
+                kind: "cancel_requested", step_id: "", code: "", at_ms: now_ms
+            })?
+        }
+    }?
+}

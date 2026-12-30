@@ -1,0 +1,93 @@
+namespace automate
+
+@derive(Copy, std.Eq)
+pub enum Operation {
+    Perform,
+    Poll,
+    Lookup,
+}
+
+pub struct ActionCall {
+    pub operation: Operation
+    pub action: Action
+    pub request_key: str
+    pub handle: str
+    pub inputs: Map<str, Scalar>
+    pub attempt: u64
+}
+
+pub struct Invocation {
+    pub program: str
+    pub arguments: Vec<str>
+    pub directory: str
+    pub input: str
+}
+
+@derive(Copy, std.Eq)
+pub enum Ending {
+    Exited(u8),
+    Signalled,
+    TimedOut,
+    Cancelled,
+    NotStarted,
+}
+
+pub struct ProcessResult {
+    pub ending: Ending
+    pub stdout: str
+    pub is_overflowed: bool
+    pub stderr_tail: str
+}
+
+@derive(Copy, std.Eq)
+pub enum Verdict {
+    Succeeded,
+    Accepted,
+    Pending,
+    Retryable,
+    Failed,
+    Denied,
+    Absent,
+    Unknown,
+}
+
+pub struct ActionReply {
+    pub verdict: Verdict
+    pub outputs: Map<str, Scalar>
+    pub handle: str
+    pub code: str
+}
+
+pub enum ActionStep {
+    Invoke(Invocation),
+    Finish(ActionReply),
+}
+
+pub service ActionGateway {
+    fn advance(call: ActionCall, results: Vec<ProcessResult>) -> ActionStep;
+}
+
+fn bare_reply(verdict: Verdict, code: str) -> ActionReply {
+    ActionReply { verdict: verdict, outputs: Map.new(), handle: "", code: code.clone() }
+}
+
+fn is_safe_code(code: str) -> bool {
+    if code.len() < 3 || code.len() > MAX_NAME_BYTES || !code.starts_with("E_") { return false }
+    for position in 2..code.len() {
+        let byte = code.byte(position)
+        if byte != '_' && !(byte >= 'A' && byte <= 'Z') && !(byte >= '0' && byte <= '9') {
+            return false
+        }
+    }
+    true
+}
+
+test "codes from outside are limited to the stable form" {
+    assert is_safe_code("E_PERMISSION") && is_safe_code("E_IO2")
+    assert !is_safe_code("") && !is_safe_code("E_") && !is_safe_code("e_io")
+    assert !is_safe_code("E_token=abc")
+}
+
+pub service PlanSource {
+    fn compile(source: str, catalog: Map<str, Action>) -> Option<Workflow>;
+}

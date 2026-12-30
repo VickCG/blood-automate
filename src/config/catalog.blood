@@ -1,0 +1,34 @@
+namespace automate
+
+const CATALOG_VERSION: u64 = 1
+const MAX_ACTIONS: u64 = 64
+const DEFAULT_POLL_SECONDS: u64 = 5
+const MAX_POLL_SECONDS: u64 = 3600
+
+fn builtin_catalog() -> Map<str, Action> {
+    let catalog: Map<str, Action> = Map.new()
+    catalog.insert("local.record", local_record())
+    move catalog
+}
+
+fn parse_catalog(content: str) -> Map<str, Action> fails { Refusal } {
+    let document = load_document(content)?
+    let .Some(root) = document.root_id() else { fail refusal("E_PLAN_SYNTAX", "document") }
+    let members = read_members(document, root, "registry")?
+    require_keys(members, ["version", "actions"], "registry")?
+    let version = require_member(members, "version", "registry")?
+    if read_unsigned(document, version, "registry.version")? != CATALOG_VERSION {
+        fail refusal("E_PLAN_VERSION", "registry.version")
+    }
+    let listed = require_member(members, "actions", "registry")?
+    let items = read_items(document, listed, "registry.actions")?
+    if items.len() > MAX_ACTIONS { fail refusal("E_PLAN_LIMIT", "registry.actions") }
+
+    let catalog = builtin_catalog()
+    for item in items {
+        let action = parse_action(document, item)?
+        if catalog.contains(action.name) { fail refusal("E_PLAN_DUPLICATE", "action.name") }
+        catalog.insert(action.name.clone(), move action)
+    }
+    move catalog
+}

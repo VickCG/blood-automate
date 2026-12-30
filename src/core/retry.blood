@@ -1,0 +1,28 @@
+namespace automate
+
+const RETRY_BASE_MS: u64 = 1000
+const RETRY_CAP_MS: u64 = 60_000
+const JITTER_SCALE: u64 = 1000
+
+fn retry_delay_ms(attempt: u64, jitter_permille: u64) -> u64 {
+    let delay = RETRY_BASE_MS
+    for _ in 1..attempt {
+        delay = std.num.min(delay * 2, RETRY_CAP_MS)
+    }
+    let spread = delay / 4
+    delay + spread * std.num.min(jitter_permille, JITTER_SCALE) / JITTER_SCALE
+}
+
+fn is_retry_forbidden(code: str) -> bool {
+    match code {
+        "E_PERMISSION" | "E_POLICY" | "E_SIGNATURE" | "E_SANDBOX" => true,
+        _ => false,
+    }
+}
+
+test "delays double, stay capped and jitter adds at most a quarter" {
+    assert retry_delay_ms(1, 0) == 1000 && retry_delay_ms(2, 0) == 2000
+    assert retry_delay_ms(4, 0) == 8000 && retry_delay_ms(40, 0) == 60_000
+    assert retry_delay_ms(1, 1000) == 1250 && retry_delay_ms(1, 5000) == 1250
+    assert is_retry_forbidden("E_PERMISSION") && !is_retry_forbidden("E_TIMEOUT")
+}

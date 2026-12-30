@@ -1,0 +1,25 @@
+namespace automate
+
+@derive(std.Json)
+struct ValidationReport {
+    contract: u64
+    valid: bool
+    workflow: str
+    digest: str
+    order: Vec<str>
+}
+
+fn validate_command(arguments: Vec<str>)
+    -> u8 needs { std.sys.Fs, std.sys.Stdio } fails { Refusal } {
+    let options = parse_options(arguments, ["--actions"])?
+    let plan = load_plan(options)?
+    finish_with(describe_workflow(plan.workflow, plan.source), EXIT_OK)
+}
+
+fn describe_workflow(workflow: Workflow, content: str) -> str {
+    let order = [workflow.steps[position].id.clone() for position in workflow.order]
+    std.json.encode(ValidationReport {
+        contract: OUTPUT_CONTRACT, valid: true, workflow: workflow.id.clone(),
+        digest: digest_text(content), order: move order
+    })
+}

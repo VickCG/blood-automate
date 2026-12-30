@@ -1,0 +1,11 @@
+namespace automate
+
+pub layer PlanSource.Compiled: PlanSource {
+    fn compile(source: str, catalog: Map<str, Action>) -> Option<Workflow> {
+        try {
+            .Some(parse_workflow(source, catalog)?)
+        } catch {
+            Refusal { .. } => .None,
+        }
+    }
+}

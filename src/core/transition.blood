@@ -1,0 +1,128 @@
+namespace automate
+
+@derive(Copy, std.Eq)
+pub enum StepEvent {
+    Selected,
+    Excluded,
+    Claimed,
+    Accepted,
+    Succeeded,
+    RetryableFailure,
+    PermanentFailure,
+    Denied,
+    OutcomeUnknown,
+    Unresolvable,
+    ProvenAbsent,
+    Cancelled,
+}
+
+fn from_pending(event: StepEvent) -> Option<StepStatus> {
+    match event {
+        .Selected => .Some(.Ready),
+        .Excluded => .Some(.Skipped),
+        .PermanentFailure => .Some(.Failed),
+        .Cancelled => .Some(.Cancelled),
+        _ => .None,
+    }
+}
+
+fn from_idle(event: StepEvent) -> Option<StepStatus> {
+    match event {
+        .Claimed => .Some(.Running),
+        .PermanentFailure => .Some(.Failed),
+        .Cancelled => .Some(.Cancelled),
+        _ => .None,
+    }
+}
+
+fn from_live(current: StepStatus, event: StepEvent) -> Option<StepStatus> {
+    match event {
+        .Accepted => .Some(.Waiting),
+        .Succeeded => .Some(.Succeeded),
+        .RetryableFailure => .Some(.RetryWait),
+        .PermanentFailure => .Some(.Failed),
+        .Denied => .Some(.Stopped),
+        .OutcomeUnknown => .Some(.Reconciling),
+        .Unresolvable => .Some(.NeedsAttention),
+        .ProvenAbsent => after_absence(current),
+        .Cancelled => .Some(.Cancelled),
+        .Selected | .Excluded | .Claimed => .None,
+    }
+}
+
+fn after_absence(current: StepStatus) -> Option<StepStatus> {
+    if current is .Reconciling || current is .NeedsAttention || current is .Running {
+        return .Some(.Ready)
+    }
+    .None
+}
+
+fn next_step_status(current: StepStatus, event: StepEvent) -> Option<StepStatus> {
+    match current {
+        .Pending => from_pending(event),
+        .Ready | .RetryWait => from_idle(event),
+        .Running | .Waiting | .Reconciling | .NeedsAttention => from_live(current, event),
+        .Succeeded | .Skipped | .Failed | .Stopped | .Cancelled => .None,
+    }
+}
+
+priv fn every_event() -> Vec<StepEvent> {
+    [
+        StepEvent.Selected, .Excluded, .Claimed, .Accepted, .Succeeded, .RetryableFailure,
+        .PermanentFailure, .Denied, .OutcomeUnknown, .Unresolvable, .ProvenAbsent, .Cancelled
+    ]
+}
+
+priv fn count_allowed(current: StepStatus) -> u64 {
+    let allowed: u64 = 0
+    for event in every_event() {
+        if next_step_status(current, event) is .Some(_) { allowed += 1 }
+    }
+    allowed
+}
+
+priv fn allows(current: StepStatus, event: StepEvent) -> bool {
+    next_step_status(current, event) is .Some(_)
+}
+
+test "settled steps never change" {
+    for status in [StepStatus.Succeeded, .Skipped, .Failed, .Stopped, .Cancelled] {
+        assert is_settled_step(status) && count_allowed(status) == 0
+    }
+}
+
+test "only the listed transitions are allowed" {
+    assert count_allowed(.Pending) == 4 && count_allowed(.Ready) == 3
+    assert count_allowed(.RetryWait) == 3 && count_allowed(.Running) == 9
+    assert count_allowed(.Reconciling) == 9 && count_allowed(.NeedsAttention) == 9
+    assert count_allowed(.Waiting) == 8
+    assert allows(.Pending, .Selected) && !allows(.Pending, .Claimed)
+    assert !allows(.Ready, .Succeeded) && !allows(.Waiting, .ProvenAbsent)
+}
+
+priv fn describe_targets(current: StepStatus) -> str {
+    let targets = ""
+    for event in every_event() {
+        if next_step_status(current, event) is .Some(status) {
+            targets.push("${step_status_name(status)} ")
+        } else {
+            targets.push("- ")
+        }
+    }
+    targets
+}
+
+test "every transition of every step status is the listed one" {
+    let live = "- - - waiting succeeded retry_wait failed stopped reconciling needs_attention"
+    let idle = "- - running - - - failed - - - - cancelled "
+    assert describe_targets(.Pending) == "ready skipped - - - - failed - - - - cancelled "
+    assert describe_targets(.Ready) == idle && describe_targets(.RetryWait) == idle
+    assert describe_targets(.Running) == "$live ready cancelled "
+    assert describe_targets(.Reconciling) == "$live ready cancelled "
+    assert describe_targets(.NeedsAttention) == "$live ready cancelled "
+    assert describe_targets(.Waiting) == "$live - cancelled "
+    let none = "- - - - - - - - - - - - "
+    assert describe_targets(.Succeeded) == none && describe_targets(.Skipped) == none
+    assert describe_targets(.Failed) == none && describe_targets(.Stopped) == none
+    assert describe_targets(.Cancelled) == none
+}

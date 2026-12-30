@@ -1,0 +1,89 @@
+namespace automate
+
+@derive(Copy, std.Eq)
+pub enum Order {
+    Continue,
+    Cancel,
+    Abandon,
+}
+
+fn spawn_child(invocation: Invocation)
+    -> Option<std.sys.IoChild> needs { std.sys.Process } {
+    let command = std.sys.Command {
+        program: invocation.program.clone(), args: invocation.arguments.clone(),
+        cwd: invocation.directory.clone(), env: .Some([]),
+        stdout: .Capture, stderr: .Capture, timeout_ns: 0
+    }
+    try {
+        .Some(std.sys.spawn_io(command, std.sys.SpawnOptions.piped())?)
+    } catch {
+        std.sys.IoError => { .None }
+    }
+}
+
+fn feed_input(mut child: std.sys.IoChild, input: str) -> bool needs { std.sys.Process } {
+    let bytes = std.bytes.of_str(input)
+    let written = try child.write_all(bytes.view_of())
+    child.close_stdin()
+    written is .Ok(_)
+}
+
+@derive(Copy)
+struct Worker {
+    pid: u32
+    position: u64
+}
+
+fn worker_identity(pid: u32) -> Option<str> needs { std.sys.Fs } {
+    try {
+        .Some(process_identity("$pid")?)
+    } catch {
+        std.sys.IoError => { .None },
+        std.Malformed => { .None },
+    }
+}
+
+fn record_worker(mut db: bsqlite.Database, context: RunContext, claimed: Worker)
+    -> bool needs { std.sys.Fs } fails { bsqlite.Error } {
+    let .Some(identity) = worker_identity(claimed.pid) else { return false }
+    let update = "UPDATE steps SET worker = ?3 WHERE run_id = ?1 AND position = ?2 AND EXISTS (SELECT 1 FROM runs WHERE run_id = ?1 AND token = ?4)"
+    let changed = execute(mut db, update, [
+        text_value(context.lease.run_id), int_value(claimed.position), text_value(identity),
+        int_value(context.lease.token)
+    ])?
+    changed == 1
+}
+
+fn heartbeat(mut db: bsqlite.Database, context: RunContext)
+    -> Order needs { std.sys.Fs, std.sys.Clock } {
+    let renewed: Option<bool> = try renew_lease(mut db, context.lease, now_ms())
+    match renewed {
+        .Some(true) => .Cancel,
+        .Some(false) => .Continue,
+        .None => .Abandon,
+    }
+}
+
+fn stop_child(mut child: std.sys.IoChild, mut capture: Capture)
+    needs { std.sys.Clock, ProcessSignals } {
+    terminate_group(child.pid())
+    let give_up = monotonic_ms() + STOP_GRACE_MS
+    while !has_exited(mut child) && monotonic_ms() < give_up {
+        let _ = drain_pipes(mut child, mut capture)
+    }
+}
+
+fn finish_child(move child: std.sys.IoChild) -> Ending needs { std.sys.Process } {
+    if !has_exited(mut child) {
+        child.abort()
+        return .Signalled
+    }
+    try {
+        match child.close_exit()? {
+            .Code { code } => .Exited(code),
+            .Signal { .. } | .Unknown => .Signalled,
+        }
+    } catch {
+        std.sys.IoError => { .Signalled }
+    }
+}

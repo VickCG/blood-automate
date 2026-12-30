@@ -1,0 +1,41 @@
+namespace automate
+
+fn describe_fields(fields: Vec<FieldSpec>) -> str {
+    let text = ""
+    for field in fields {
+        let allowed = std.json.encode(field.allowed)
+        text.push("${field.name}:${field.kind}:$allowed;")
+    }
+    text
+}
+
+fn describe_connector(connector: Connector) -> str {
+    match connector {
+        .Local => "local",
+        .Tool(target) => describe_tool(target),
+        .BloodEtl(target) => "etl:${target.program}:${target.program_sha256}:${target.jobs_directory}",
+    }
+}
+
+fn describe_tool(target: ToolTarget) -> str {
+    let arguments = std.json.encode(target.arguments)
+    "tool:${target.program}:$arguments"
+}
+
+fn describe_action(action: Action) -> str {
+    let connector = describe_connector(action.connector)
+    let inputs = describe_fields(action.inputs)
+    let outputs = describe_fields(action.outputs)
+    "${action.name}|$connector|$inputs|$outputs|${action.is_async}|${action.can_lookup}"
+}
+
+fn signature_of(workflow: Workflow, catalog: Map<str, Action>) -> str {
+    let text = ""
+    for step in workflow.steps {
+        if catalog.get_view(step.action) is .Some(action) {
+            text.push(describe_action(action))
+            text.push("\n")
+        }
+    }
+    digest_text(text)
+}

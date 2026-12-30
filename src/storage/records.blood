@@ -1,0 +1,114 @@
+namespace automate
+
+pub struct RunRecord {
+    pub run_id: str
+    pub workflow_id: str
+    pub revision: u64
+    pub request_key: str
+    pub input: str
+    pub input_digest: str
+    pub adapters: str
+    pub status: str
+    pub is_cancel_requested: bool
+    pub created_ms: u64
+    pub updated_ms: u64
+    pub owner: str
+    pub token: u64
+    pub lease_ms: u64
+    pub wake_ms: u64
+}
+
+pub struct StepRecord {
+    pub position: u64
+    pub step_id: str
+    pub status: StepStatus
+    pub attempt: u64
+    pub wake_ms: u64
+    pub deadline_ms: u64
+    pub handle: str
+    pub output: str
+    pub code: str
+    pub worker: str
+}
+
+const RUN_COLUMNS: str = "run_id, workflow_id, revision, request_key, input, input_digest, adapters, status, cancel_requested, created_ms, updated_ms, owner, token, lease_ms, wake_ms"
+const STEP_COLUMNS: str = "position, step_id, status, attempt, wake_ms, deadline_ms, handle, output, code, worker"
+
+fn run_from(rows: bsqlite.RowSet, row: u64) -> RunRecord fails { Refusal } {
+    RunRecord {
+        run_id: text_at(rows, row, 0)?, workflow_id: text_at(rows, row, 1)?,
+        revision: number_at(rows, row, 2)?, request_key: text_at(rows, row, 3)?,
+        input: text_at(rows, row, 4)?, input_digest: text_at(rows, row, 5)?,
+        adapters: text_at(rows, row, 6)?, status: text_at(rows, row, 7)?,
+        is_cancel_requested: number_at(rows, row, 8)? != 0, created_ms: number_at(rows, row, 9)?,
+        updated_ms: number_at(rows, row, 10)?, owner: text_at(rows, row, 11)?,
+        token: number_at(rows, row, 12)?, lease_ms: number_at(rows, row, 13)?,
+        wake_ms: number_at(rows, row, 14)?
+    }
+}
+
+fn step_from(rows: bsqlite.RowSet, row: u64) -> StepRecord fails { Refusal } {
+    let name = text_at(rows, row, 2)?
+    let .Some(status) = parse_step_status(name) else {
+        fail refusal("E_STATE_CORRUPT", "step status")
+    }
+    StepRecord {
+        position: number_at(rows, row, 0)?, step_id: text_at(rows, row, 1)?, status: status,
+        attempt: number_at(rows, row, 3)?, wake_ms: number_at(rows, row, 4)?,
+        deadline_ms: number_at(rows, row, 5)?, handle: text_at(rows, row, 6)?,
+        output: text_at(rows, row, 7)?, code: text_at(rows, row, 8)?,
+        worker: text_at(rows, row, 9)?
+    }
+}
+
+fn find_run(mut db: bsqlite.Database, run_id: str)
+    -> RunRecord needs { std.sys.Fs } fails { bsqlite.Error, Refusal } {
+    let sql = "SELECT $RUN_COLUMNS FROM runs WHERE run_id = ?1"
+    let rows = select_rows(mut db, sql, [text_value(run_id)])?
+    if rows.len() == 0 { fail refusal("E_RUN_UNKNOWN", "run") }
+    run_from(rows, 0)?
+}
+
+fn find_request(mut db: bsqlite.Database, workflow_id: str, request_key: str)
+    -> Option<RunRecord> needs { std.sys.Fs } fails { bsqlite.Error, Refusal } {
+    let sql = "SELECT $RUN_COLUMNS FROM runs WHERE workflow_id = ?1 AND request_key = ?2"
+    let rows = select_rows(mut db, sql, [text_value(workflow_id), text_value(request_key)])?
+    if rows.len() == 0 { return .None }
+    .Some(run_from(rows, 0)?)
+}
+
+fn load_steps(mut db: bsqlite.Database, run_id: str)
+    -> Vec<StepRecord> needs { std.sys.Fs } fails { bsqlite.Error, Refusal } {
+    let sql = "SELECT $STEP_COLUMNS FROM steps WHERE run_id = ?1 ORDER BY position"
+    let rows = select_rows(mut db, sql, [text_value(run_id)])?
+    let steps: Vec<StepRecord> = Vec.new()
+    for row in 0..rows.len() {
+        steps.push(step_from(rows, row)?)
+    }
+    move steps
+}
+
+fn count_unfinished(mut db: bsqlite.Database)
+    -> u64 needs { std.sys.Fs } fails { bsqlite.Error, Refusal } {
+    let sql = "SELECT count(*) FROM runs WHERE status IN ('running', 'waiting', 'cancelling', 'needs_attention')"
+    read_number(mut db, sql)?
+}
+
+fn list_due_run_ids(mut db: bsqlite.Database, now_ms: u64)
+    -> Vec<str> needs { std.sys.Fs } fails { bsqlite.Error, Refusal } {
+    let sql = "SELECT run_id FROM runs WHERE status IN ('running', 'waiting', 'cancelling') AND (wake_ms <= ?1 OR run_id IN (SELECT run_id FROM steps WHERE status IN ('ready', 'running'))) ORDER BY updated_ms DESC, created_ms DESC"
+    let rows = select_rows(mut db, sql, [int_value(now_ms)])?
+    let identifiers: Vec<str> = Vec.new()
+    for row in 0..rows.len() {
+        identifiers.push(text_at(rows, row, 0)?)
+    }
+    move identifiers
+}
+
+fn find_unfinished_run(mut db: bsqlite.Database, run_id: str)
+    -> Option<RunRecord> needs { std.sys.Fs } fails { bsqlite.Error, Refusal } {
+    let sql = "SELECT $RUN_COLUMNS FROM runs WHERE run_id = ?1 AND status IN ('running', 'waiting', 'cancelling')"
+    let rows = select_rows(mut db, sql, [text_value(run_id)])?
+    if rows.len() == 0 { return .None }
+    .Some(run_from(rows, 0)?)
+}

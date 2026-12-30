@@ -1,0 +1,77 @@
+namespace automate
+
+@derive(Copy, std.Eq)
+pub enum Ruling {
+    Move(StepEvent),
+    Retry,
+    Redo,
+    Hold,
+}
+
+fn rule_perform(verdict: Verdict, action: Action) -> Ruling {
+    match verdict {
+        .Succeeded => .Move(.Succeeded),
+        .Accepted | .Pending => .Move(if action.is_async { .Accepted } else { .Unresolvable }),
+        .Retryable => .Retry,
+        .Failed => .Move(.PermanentFailure),
+        .Denied => .Move(.Denied),
+        .Absent => .Move(.Unresolvable),
+        .Unknown => .Move(if action.can_lookup { .OutcomeUnknown } else { .Unresolvable }),
+    }
+}
+
+fn rule_poll(verdict: Verdict) -> Ruling {
+    match verdict {
+        .Succeeded => .Move(.Succeeded),
+        .Accepted | .Pending | .Retryable | .Unknown => .Hold,
+        .Failed => .Move(.PermanentFailure),
+        .Denied => .Move(.Denied),
+        .Absent => .Move(.Unresolvable),
+    }
+}
+
+fn rule_lookup(verdict: Verdict, action: Action) -> Ruling {
+    match verdict {
+        .Succeeded => .Move(.Succeeded),
+        .Accepted | .Pending => if action.is_async { .Move(.Accepted) } else { .Hold },
+        .Retryable => .Hold,
+        .Failed => .Move(.PermanentFailure),
+        .Denied => .Move(.Denied),
+        .Absent => .Redo,
+        .Unknown => .Move(.Unresolvable),
+    }
+}
+
+fn rule_reply(operation: Operation, verdict: Verdict, action: Action) -> Ruling {
+    match operation {
+        .Perform => rule_perform(verdict, action),
+        .Poll => rule_poll(verdict),
+        .Lookup => rule_lookup(verdict, action),
+    }
+}
+
+fn accepts_outputs(action: Action, outputs: Map<str, Scalar>) -> bool {
+    for spec in action.outputs {
+        let .Some(value) = outputs.lookup(spec.name) else { return false }
+        if spec.kind is .Any { continue }
+        if !satisfies(value, spec) { return false }
+    }
+    true
+}
+
+test "an unknown outcome is looked up or left to an operator, never repeated" {
+    let action = local_record()
+    assert rule_reply(.Perform, .Unknown, action) == .Move(.OutcomeUnknown)
+    assert rule_reply(.Lookup, .Unknown, action) == .Move(.Unresolvable)
+    assert rule_reply(.Lookup, .Absent, action) == .Redo
+    assert rule_reply(.Poll, .Unknown, action) == .Hold
+    action.can_lookup = false
+    assert rule_reply(.Perform, .Unknown, action) == .Move(.Unresolvable)
+}
+
+test "a synchronous action cannot become a wait" {
+    let action = local_record()
+    assert rule_reply(.Perform, .Accepted, action) == .Move(.Unresolvable)
+    action.is_async = true
+    assert rule_reply(.Perform, .Accepted, action) == .Move(.Accepted)
+}

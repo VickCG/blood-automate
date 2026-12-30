@@ -1,0 +1,95 @@
+namespace automate
+
+@derive(Copy, std.Eq)
+pub enum StepStatus {
+    Pending,
+    Ready,
+    Running,
+    Waiting,
+    RetryWait,
+    Reconciling,
+    Succeeded,
+    Skipped,
+    Failed,
+    Stopped,
+    Cancelled,
+    NeedsAttention,
+}
+
+@derive(Copy, std.Eq)
+pub enum RunStatus {
+    Running,
+    Waiting,
+    Succeeded,
+    Failed,
+    Stopped,
+    Cancelling,
+    Cancelled,
+    NeedsAttention,
+}
+
+fn step_status_name(status: StepStatus) -> str {
+    match status {
+        .Pending => "pending",
+        .Ready => "ready",
+        .Running => "running",
+        .Waiting => "waiting",
+        .RetryWait => "retry_wait",
+        .Reconciling => "reconciling",
+        .Succeeded => "succeeded",
+        .Skipped => "skipped",
+        .Failed => "failed",
+        .Stopped => "stopped",
+        .Cancelled => "cancelled",
+        .NeedsAttention => "needs_attention",
+    }
+}
+
+fn step_status_values() -> Vec<StepStatus> {
+    [
+        StepStatus.Pending, .Ready, .Running, .Waiting, .RetryWait, .Reconciling, .Succeeded,
+        .Skipped, .Failed, .Stopped, .Cancelled, .NeedsAttention
+    ]
+}
+
+fn parse_step_status(name: str) -> Option<StepStatus> {
+    for status in step_status_values() {
+        if step_status_name(status) == name { return .Some(status) }
+    }
+    .None
+}
+
+fn run_status_name(status: RunStatus) -> str {
+    match status {
+        .Running => "running",
+        .Waiting => "waiting",
+        .Succeeded => "succeeded",
+        .Failed => "failed",
+        .Stopped => "stopped",
+        .Cancelling => "cancelling",
+        .Cancelled => "cancelled",
+        .NeedsAttention => "needs_attention",
+    }
+}
+
+fn is_settled_step(status: StepStatus) -> bool {
+    match status {
+        .Succeeded | .Skipped | .Failed | .Stopped | .Cancelled => true,
+        .Pending | .Ready | .Running | .Waiting | .RetryWait | .Reconciling => false,
+        .NeedsAttention => false,
+    }
+}
+
+fn is_finished_run(status: RunStatus) -> bool {
+    match status {
+        .Succeeded | .Failed | .Stopped | .Cancelled => true,
+        .Running | .Waiting | .Cancelling | .NeedsAttention => false,
+    }
+}
+
+test "step status names round-trip" {
+    for status in step_status_values() {
+        assert parse_step_status(step_status_name(status)) is .Some(_)
+    }
+    assert parse_step_status("done") is .None
+}

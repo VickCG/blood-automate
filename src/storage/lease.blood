@@ -1,0 +1,60 @@
+namespace automate
+
+pub struct Lease {
+    pub run_id: str
+    pub owner: str
+    pub token: u64
+    pub ttl_ms: u64
+}
+
+pub struct ProcessRecord {
+    pub identity: str
+    pub is_dead: bool
+}
+
+fn read_process(process: str)
+    -> ProcessRecord needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    let bytes = std.sys.Fs.read("/proc/$process/stat")?
+    let content = std.bytes.Bytes.new()
+    content.push_bytes(bytes.view_of())
+    let text = content.to_str()?
+    record_from_stat(text)
+}
+
+fn record_from_stat(text: str) -> ProcessRecord {
+    let fields = text.split(" ")
+    let close: u64 = 0
+    for position in 0..fields.len() {
+        if fields[position].ends_with(")") { close = position }
+    }
+    if fields.len() < close + 21 { return ProcessRecord { identity: "", is_dead: true } }
+    let state = fields[close + 1].clone()
+    ProcessRecord {
+        identity: "${fields[0]}:${fields[close + 20]}", is_dead: state == "Z" || state == "X"
+    }
+}
+
+fn process_identity(process: str)
+    -> str needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    read_process(process)?.identity.clone()
+}
+
+fn is_process_alive(identity: str) -> bool needs { std.sys.Fs } {
+    let parts = identity.split(":")
+    if parts.len() != 2 { return false }
+    try {
+        let found = read_process(parts[0])?
+        !found.is_dead && found.identity == identity
+    } catch {
+        std.sys.IoError => { false },
+        std.Malformed => { false },
+    }
+}
+
+test "a process identity is its id and start time, not its name" {
+    let stat = "42 (a) name) S 1 42 42 0 -1 4194304 100 0 0 0 1 2 0 0 20 0 1 0 987654 1 2"
+    assert record_from_stat(stat).identity == "42:987654" && !record_from_stat(stat).is_dead
+    let zombie = "42 (x) Z 1 42 42 0 -1 0 0 0 0 0 0 0 0 0 0 0 1 0 5 1 2"
+    assert record_from_stat(zombie).identity == "42:5" && record_from_stat(zombie).is_dead
+    assert record_from_stat("garbage").identity == ""
+}

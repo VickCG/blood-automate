@@ -1,0 +1,108 @@
+namespace automate
+
+pub struct PoolWorker {
+    pub child: std.sys.IoChild
+    pub run_id: str
+}
+
+pub struct Launch {
+    pub program: str
+    pub state_directory: str
+    pub run_id: str
+    pub connection: str
+    pub actions_path: str
+}
+
+pub struct Finished {
+    pub run_id: str
+    pub is_clean: bool
+}
+
+fn worker_command(launch: Launch) -> std.sys.Command {
+    let arguments: Vec<str> = [
+        "work", launch.run_id.clone(), "--state", launch.state_directory.clone(),
+        "--connection", launch.connection.clone()
+    ]
+    if launch.actions_path != "" {
+        arguments.push("--actions")
+        arguments.push(launch.actions_path.clone())
+    }
+    std.sys.Command {
+        program: launch.program.clone(), args: move arguments, cwd: "", env: .Some([]),
+        stdout: .Null, stderr: .Inherit, timeout_ns: 0
+    }
+}
+
+fn start_worker(mut pool: Vec<PoolWorker>, launch: Launch)
+    -> bool needs { std.sys.Process } {
+    let options = std.sys.SpawnOptions {
+        stdin: .Null, stdout: .Null, stderr: .Inherit, own_group: true, reset_sigpipe: true
+    }
+    try {
+        let child = std.sys.spawn_io(worker_command(launch), options)?
+        pool.push(PoolWorker { child: move child, run_id: launch.run_id.clone() })
+        true
+    } catch {
+        std.sys.IoError => { false }
+    }
+}
+
+fn exit_state(mut child: std.sys.IoChild) -> Option<bool> {
+    try {
+        let exit = child.try_wait()?
+        match exit {
+            .Some(.Code { code }) => .Some(code == 0),
+            .Some(_) => .Some(false),
+            .None => .None,
+        }
+    } catch {
+        std.sys.IoError => { .Some(false) }
+    }
+}
+
+fn release_child(move child: std.sys.IoChild) -> bool needs { std.sys.Process } {
+    try {
+        let _ = child.close_exit()?
+        true
+    } catch {
+        std.sys.IoError => { false }
+    }
+}
+
+fn settle_worker(mut pool: Vec<PoolWorker>, mut finished: Vec<Finished>, move worker: PoolWorker)
+    needs { std.sys.Process } {
+    let PoolWorker { child, run_id } = move worker
+    match exit_state(mut child) {
+        .Some(is_clean) => {
+            let is_released = release_child(move child)
+            finished.push(Finished {
+                run_id: move run_id, is_clean: is_clean && is_released
+            })
+        },
+        .None => pool.push(PoolWorker { child: move child, run_id: move run_id }),
+    }
+}
+
+fn settle_front(mut pool: Vec<PoolWorker>, mut finished: Vec<Finished>)
+    -> bool needs { std.sys.Process } {
+    try {
+        let worker = pool.remove(0)?
+        settle_worker(mut pool, mut finished, move worker)
+        true
+    } catch {
+        std.NotFound => { false }
+    }
+}
+
+fn reap_workers(mut pool: Vec<PoolWorker>) -> Vec<Finished> needs { std.sys.Process } {
+    let finished: Vec<Finished> = Vec.new()
+    for _ in 0..pool.len() {
+        if !settle_front(mut pool, mut finished) { break }
+    }
+    move finished
+}
+
+fn abort_worker(move worker: PoolWorker) needs { std.sys.Process } {
+    let PoolWorker { child, run_id: _ } = move worker
+    child.abort()
+}

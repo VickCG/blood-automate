@@ -1,0 +1,87 @@
+namespace automate
+
+pub struct Claim {
+    pub position: u64
+    pub call: ActionCall
+}
+
+fn claim_step(mut db: bsqlite.Database, context: RunContext, position: u64)
+    -> Option<Claim> needs { std.sys.Fs, std.sys.Clock }
+    fails { bsqlite.Error, Refusal } {
+    db.transaction_immediate { mut tx =>
+        require_token(mut tx, context.lease)?
+        let records = load_steps(mut tx, context.lease.run_id)?
+        prepare_claim(mut tx, context, records[position])?
+    }?
+}
+
+fn refuse_claim(context: RunContext, record: StepRecord, inputs: Selection) -> str {
+    let step = context.workflow.steps[record.position]
+    if record.deadline_ms != 0 && record.wake_ms > record.deadline_ms { return "E_DEADLINE" }
+    if record.attempt >= step.max_attempts { return "E_ATTEMPTS" }
+    if inputs.missing != "" { return "E_OUTPUT_UNAVAILABLE" }
+    ""
+}
+
+fn prepare_claim(mut db: bsqlite.Database, context: RunContext, record: StepRecord)
+    -> Option<Claim> needs { std.sys.Fs, std.sys.Clock }
+    fails { bsqlite.Error, Refusal } {
+    if record.status != .Ready && record.status != .RetryWait { return .None }
+    let records = load_steps(mut db, context.lease.run_id)?
+    let outputs = decode_outputs(records)?
+    let step = context.workflow.steps[record.position]
+    let inputs = select_inputs(step, context.run_input, outputs)
+    let code = refuse_claim(context, record, inputs)
+    let fresh = records[record.position].clone()
+
+    if code != "" {
+        move_step(mut fresh, .PermanentFailure, code)?
+        commit_step(mut db, context.lease.run_id, fresh)?
+        return .None
+    }
+    .Some(start_attempt(mut db, context, Prepared { record: move fresh, inputs: move inputs })?)
+}
+
+struct Prepared {
+    record: StepRecord
+    inputs: Selection
+}
+
+fn start_attempt(mut db: bsqlite.Database, context: RunContext, move selected: Prepared)
+    -> Claim needs { std.sys.Fs, std.sys.Clock } fails { bsqlite.Error, Refusal } {
+    let Prepared { record, inputs } = move selected
+    let step = context.workflow.steps[record.position]
+    let now = now_ms()
+    move_step(mut record, .Claimed, "")?
+    record.attempt += 1
+    record.worker = ""
+    if record.deadline_ms == 0 { record.deadline_ms = now + step.deadline_seconds * 1000 }
+
+    let action = step_action(context, record.position)?
+    let canonical = canonical_values(inputs.values)
+    record_intent(mut db, Effect {
+        effect_key: effect_key(context, record.position), run_id: context.lease.run_id.clone(),
+        position: record.position, fingerprint: digest_text("${action.name}\n$canonical")
+    })?
+    open_attempt(mut db, attempt_of(context, record), now)?
+    commit_step(mut db, context.lease.run_id, record)?
+    Claim { position: record.position, call: perform_request(context, record, move inputs.values) }
+}
+
+fn attempt_of(context: RunContext, record: StepRecord) -> Attempt {
+    Attempt {
+        run_id: context.lease.run_id.clone(), position: record.position,
+        attempt: record.attempt, token: context.lease.token
+    }
+}
+
+fn perform_request(context: RunContext, record: StepRecord, move inputs: Map<str, Scalar>)
+    -> ActionCall {
+    let step = context.workflow.steps[record.position]
+    let action = context.catalog.lookup(step.action) ?? local_record()
+    ActionCall {
+        operation: .Perform, action: move action,
+        request_key: effect_key(context, record.position), handle: record.handle.clone(),
+        inputs: move inputs, attempt: record.attempt
+    }
+}

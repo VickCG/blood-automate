@@ -1,0 +1,59 @@
+namespace automate
+
+const REFUSAL_SUFFIX: str = ": delivery refused"
+
+fn command_failure(operation: Operation, result: ProcessResult) -> Option<ActionReply> {
+    match result.ending {
+        .NotStarted => .Some(bare_reply(.Retryable, "E_NOT_STARTED")),
+        .TimedOut => .Some(bare_reply(.Unknown, "E_TIMEOUT")),
+        .Cancelled => .Some(bare_reply(.Unknown, "E_CANCELLED")),
+        .Signalled => .Some(bare_reply(.Unknown, "E_ADAPTER_EXIT")),
+        .Exited(status) => exit_failure(operation, status, result),
+    }
+}
+
+fn exit_failure(operation: Operation, status: u8, result: ProcessResult)
+    -> Option<ActionReply> {
+    if result.is_overflowed { return .Some(bare_reply(.Unknown, "E_ADAPTER_REPLY")) }
+    if status == 0 || status == 3 { return .None }
+    if status == 2 { return .Some(refused_by_adapter(operation, "E_PLAN")) }
+    if status != 1 { return .Some(bare_reply(.Unknown, "E_ADAPTER_EXIT")) }
+
+    let code = refusal_code(result.stderr_tail)
+    if code == "E_LOCKED" || code == "E_IO" { return .Some(bare_reply(.Retryable, code)) }
+    .Some(refused_by_adapter(operation, code))
+}
+
+fn refusal_code(diagnostics: str) -> str {
+    for line in diagnostics.split("\n") {
+        if !line.ends_with(REFUSAL_SUFFIX) { continue }
+        let code = line[0u64..line.len() - REFUSAL_SUFFIX.len()].clone()
+        if is_safe_code(code) { return code }
+    }
+    "E_DELIVERY_REFUSED"
+}
+
+priv fn exited(status: u8, stderr_tail: str) -> ProcessResult {
+    ProcessResult {
+        ending: .Exited(status), stdout: "", is_overflowed: false,
+        stderr_tail: stderr_tail.clone()
+    }
+}
+
+priv fn verdict_of(operation: Operation, result: ProcessResult) -> (Verdict, str) {
+    let .Some(reply) = command_failure(operation, result) else { return (.Succeeded, "") }
+    (reply.verdict, reply.code.clone())
+}
+
+test "rejected rows still complete and other exits are classified" {
+    assert command_failure(.Perform, exited(0, "")) is .None
+    assert command_failure(.Perform, exited(3, "")) is .None
+    let locked = exited(1, "E_LOCKED: delivery refused\nhint: wait")
+    assert verdict_of(.Perform, locked) == (Verdict.Retryable, "E_LOCKED")
+    let sandbox = exited(1, "E_SANDBOX: delivery refused")
+    assert verdict_of(.Perform, sandbox) == (Verdict.Failed, "E_SANDBOX")
+    assert verdict_of(.Lookup, sandbox) == (Verdict.Unknown, "E_SANDBOX")
+    assert verdict_of(.Perform, exited(2, "")) == (Verdict.Failed, "E_PLAN")
+    assert verdict_of(.Perform, exited(9, "")) == (Verdict.Unknown, "E_ADAPTER_EXIT")
+    assert refusal_code("password: delivery refused") == "E_DELIVERY_REFUSED"
+}

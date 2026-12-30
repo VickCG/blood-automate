@@ -1,0 +1,86 @@
+namespace automate
+
+const MAX_INTERVAL_SECONDS: u64 = 31_622_400
+
+fn parse_trigger(document: yaml.Doc, node: yaml.NodeId) -> Trigger fails { Refusal } {
+    let members = read_members(document, node, "trigger")?
+    let kind = read_text(document, require_member(members, "type", "trigger")?, "trigger.type")?
+    match kind {
+        "manual" => parse_manual(members)?,
+        "interval" => parse_interval(document, members)?,
+        _ => { fail refusal("E_PLAN_TRIGGER", "trigger.type") },
+    }
+}
+
+fn parse_manual(members: Map<str, yaml.NodeId>) -> Trigger fails { Refusal } {
+    require_keys(members, ["type"], "trigger")?
+    .Manual
+}
+
+fn parse_interval(document: yaml.Doc, members: Map<str, yaml.NodeId>)
+    -> Trigger fails { Refusal } {
+    let allowed: Vec<str> = [
+        "type", "every_seconds", "offset_seconds", "max_lateness_seconds", "timezone"
+    ]
+    require_keys(members, allowed, "trigger")?
+    require_utc(document, members)?
+    let _ = require_member(members, "every_seconds", "trigger")?
+    let every = read_bounded(members, document, Bound {
+        name: "every_seconds", fallback: 1, maximum: MAX_INTERVAL_SECONDS
+    })?
+    let lateness = read_bounded(members, document, Bound {
+        name: "max_lateness_seconds", fallback: every, maximum: MAX_INTERVAL_SECONDS
+    })?
+    let offset = read_offset(document, members)?
+    if offset >= every { fail refusal("E_PLAN_LIMIT", "offset_seconds") }
+    .Interval(Schedule {
+        every_seconds: every, offset_seconds: offset, max_lateness_seconds: lateness
+    })
+}
+
+fn require_utc(document: yaml.Doc, members: Map<str, yaml.NodeId>) fails { Refusal } {
+    let .Some(node) = members.lookup("timezone") else { return }
+    if read_text(document, node, "trigger.timezone")? != "UTC" {
+        fail refusal("E_PLAN_TIMEZONE", "trigger.timezone")
+    }
+}
+
+fn read_offset(document: yaml.Doc, members: Map<str, yaml.NodeId>) -> u64 fails { Refusal } {
+    let .Some(node) = members.lookup("offset_seconds") else { return 0 }
+    read_unsigned(document, node, "offset_seconds")?
+}
+
+priv fn trigger_refusal(text: str) -> str {
+    try {
+        let document = load_document(text)?
+        let .Some(root) = document.root_id() else { return "" }
+        let _ = parse_trigger(document, root)?
+        ""
+    } catch {
+        Refusal { code, .. } => code,
+    }
+}
+
+priv fn read_schedule(text: str) -> Schedule fails { Refusal } {
+    let document = load_document(text)?
+    let .Some(root) = document.root_id() else { fail refusal("E_PLAN_SYNTAX", "document") }
+    let .Interval(schedule) = parse_trigger(document, root)? else {
+        fail refusal("E_PLAN_TRIGGER", "trigger.type")
+    }
+    schedule
+}
+
+test "an interval is read with its defaults" {
+    let schedule = read_schedule("{type: interval, every_seconds: 3600}")?
+    assert schedule.offset_seconds == 0 && schedule.max_lateness_seconds == 3600
+}
+
+test "a trigger refuses what it would not honor" {
+    assert trigger_refusal("{type: interval, every_seconds: 60, timezone: UTC}") == ""
+    assert trigger_refusal("{type: interval, every_seconds: 60, timezone: Asia/Saigon}") == "E_PLAN_TIMEZONE"
+    assert trigger_refusal("{type: interval, every_seconds: 0}") == "E_PLAN_LIMIT"
+    assert trigger_refusal("{type: interval, every_seconds: 60, offset_seconds: 60}") == "E_PLAN_LIMIT"
+    assert trigger_refusal("{type: interval}") == "E_PLAN_MISSING"
+    assert trigger_refusal("{type: cron, expression: x}") == "E_PLAN_TRIGGER"
+    assert trigger_refusal("{type: manual, every_seconds: 1}") == "E_PLAN_UNKNOWN_FIELD"
+}

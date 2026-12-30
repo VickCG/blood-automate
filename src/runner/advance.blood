@@ -1,0 +1,90 @@
+namespace automate
+
+fn decide_pending(context: RunContext, records: Vec<StepRecord>, position: u64)
+    -> Option<(StepEvent, str)> fails { Refusal } {
+    let step = context.workflow.steps[position]
+    let has_missed = false
+    let has_broken = false
+    for upstream in step.needs {
+        let status = records[upstream].status
+        if !is_settled_step(status) { return .None }
+        if status == .Skipped { has_missed = true }
+        if status == .Failed || status == .Stopped || status == .Cancelled { has_broken = true }
+    }
+    if has_broken { return .Some((.Excluded, "upstream_failed")) }
+    if has_missed { return .Some((.Excluded, "upstream_skipped")) }
+    decide_branch(step, records)?
+}
+
+fn decide_branch(step: Step, records: Vec<StepRecord>)
+    -> Option<(StepEvent, str)> fails { Refusal } {
+    let .Some(condition) = step.condition else { return .Some((.Selected, "")) }
+    let outputs = decode_output(records[condition.step])?
+    match evaluate_condition(condition, outputs) {
+        .Selected => .Some((.Selected, "")),
+        .Excluded => .Some((.Excluded, "branch_not_taken")),
+        .Unknown => .Some((.PermanentFailure, "E_UNKNOWN_DISPOSITION")),
+    }
+}
+
+fn settle_pending(mut db: bsqlite.Database, context: RunContext, mut records: Vec<StepRecord>)
+    needs { std.sys.Fs, std.sys.Clock } fails { bsqlite.Error, Refusal } {
+    for position in context.workflow.order {
+        if records[position].status != .Pending { continue }
+        let decided = decide_pending(context, records, position)?
+        let .Some(decision) = move decided else { continue }
+        move_step(mut records[position], decision.0, decision.1)?
+        commit_step(mut db, context.lease.run_id, records[position])?
+    }
+}
+
+fn cancel_idle(mut db: bsqlite.Database, run_id: str, mut records: Vec<StepRecord>)
+    needs { std.sys.Fs, std.sys.Clock } fails { bsqlite.Error, Refusal } {
+    for position in 0..records.len() {
+        let status = records[position].status
+        if status != .Pending && status != .Ready && status != .RetryWait { continue }
+        move_step(mut records[position], .Cancelled, "cancel_requested")?
+        commit_step(mut db, run_id, records[position])?
+    }
+}
+
+fn earliest_wake(records: Vec<StepRecord>) -> u64 {
+    let earliest: u64 = 0
+    for record in records {
+        if record.wake_ms == 0 || is_settled_step(record.status) { continue }
+        if earliest == 0 || record.wake_ms < earliest { earliest = record.wake_ms }
+    }
+    earliest
+}
+
+fn advance_run(mut db: bsqlite.Database, context: RunContext)
+    -> RunStatus needs { std.sys.Fs, std.sys.Clock } fails { bsqlite.Error, Refusal } {
+    db.transaction_immediate { mut tx =>
+        require_token(mut tx, context.lease)?
+        let run = find_run(mut tx, context.lease.run_id)?
+        let records = load_steps(mut tx, context.lease.run_id)?
+        if run.is_cancel_requested { cancel_idle(mut tx, context.lease.run_id, mut records)? }
+        settle_pending(mut tx, context, mut records)?
+        publish_status(mut tx, run, records)?
+    }?
+}
+
+fn publish_status(mut db: bsqlite.Database, run: RunRecord, records: Vec<StepRecord>)
+    -> RunStatus needs { std.sys.Fs, std.sys.Clock } fails { bsqlite.Error, Refusal } {
+    let statuses = [record.status for record in records]
+    let status = derive_run_status(statuses, run.is_cancel_requested)
+    let name = run_status_name(status)
+    let wake = earliest_wake(records)
+    if name == run.status && wake == run.wake_ms { return status }
+
+    let update = "UPDATE runs SET status = ?2, wake_ms = ?3, updated_ms = ?4 WHERE run_id = ?1"
+    let _ = execute(mut db, update, [
+        text_value(run.run_id), text_value(name), int_value(wake), int_value(now_ms())
+    ])?
+    if name != run.status {
+        append_event(mut db, run.run_id, Note {
+            kind: "run_$name", step_id: "", code: "", at_ms: now_ms()
+        })?
+    }
+    status
+}

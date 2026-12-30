@@ -1,0 +1,45 @@
+namespace automate
+
+@derive(Copy)
+pub enum Disposition {
+    Selected,
+    Excluded,
+    Unknown,
+}
+
+priv fn evaluate_condition(condition: Condition, outputs: Map<str, Scalar>) -> Disposition {
+    let .Some(actual) = outputs.lookup(condition.field) else { return .Unknown }
+    if actual is .Null { return .Unknown }
+    if actual == condition.equals { return .Selected }
+    .Excluded
+}
+
+priv fn is_selected(disposition: Disposition) -> bool {
+    disposition is .Selected
+}
+
+test "a condition selects, excludes or refuses to guess" {
+    let condition = Condition { step: 0, field: "status", equals: Scalar.Text("pass") }
+    let outputs: Map<str, Scalar> = Map.new()
+    assert evaluate_condition(condition, outputs) is .Unknown
+
+    outputs.insert("status", Scalar.Text("pass"))
+    assert is_selected(evaluate_condition(condition, outputs))
+    outputs.insert("status", Scalar.Text("hold"))
+    assert evaluate_condition(condition, outputs) is .Excluded
+    outputs.insert("status", Scalar.Null)
+    assert evaluate_condition(condition, outputs) is .Unknown
+}
+
+test "equality does not coerce between types or normalise text" {
+    let zero = Condition { step: 0, field: "count", equals: Scalar.Number(0) }
+    let outputs: Map<str, Scalar> = Map.new()
+    outputs.insert("count", Scalar.Text("0"))
+    assert evaluate_condition(zero, outputs) is .Excluded
+    outputs.insert("count", Scalar.Flag(false))
+    assert evaluate_condition(zero, outputs) is .Excluded
+
+    let accented = Condition { step: 0, field: "count", equals: Scalar.Text("Hà Nội") }
+    outputs.insert("count", Scalar.Text("Ha Noi"))
+    assert evaluate_condition(accented, outputs) is .Excluded
+}

@@ -1,0 +1,94 @@
+namespace automate
+
+fn parse_action(document: yaml.Doc, node: yaml.NodeId) -> Action fails { Refusal } {
+    let members = read_members(document, node, "action")?
+    let kind_node = require_member(members, "connector", "action")?
+    match read_text(document, kind_node, "action.connector")? {
+        "tool" => parse_tool_action(document, members)?,
+        "blood_etl" => parse_etl_action(document, members)?,
+        _ => { fail refusal("E_PLAN_VALUE", "action.connector") },
+    }
+}
+
+fn parse_tool_action(document: yaml.Doc, members: Map<str, yaml.NodeId>)
+    -> Action fails { Refusal } {
+    let allowed: Vec<str> = [
+        "name", "connector", "program", "arguments", "mode", "lookup", "connection",
+        "poll_seconds", "input", "output"
+    ]
+    require_keys(members, allowed, "action")?
+    let name_node = require_member(members, "name", "action")?
+    let poll = read_bounded(members, document, Bound {
+        name: "poll_seconds", fallback: DEFAULT_POLL_SECONDS, maximum: MAX_POLL_SECONDS
+    })?
+    Action {
+        name: read_name(document, name_node, "action.name")?,
+        connector: .Tool(ToolTarget {
+            program: read_path(document, members, "program")?,
+            arguments: parse_arguments(document, members)?
+        }),
+        inputs: parse_fields(document, members, "input")?,
+        outputs: parse_fields(document, members, "output")?,
+        is_async: parse_mode(document, members)?,
+        can_lookup: parse_lookup(document, members)?,
+        connection: parse_connection(document, members)?,
+        poll_seconds: poll
+    }
+}
+
+fn parse_etl_action(document: yaml.Doc, members: Map<str, yaml.NodeId>)
+    -> Action fails { Refusal } {
+    let allowed: Vec<str> = [
+        "name", "connector", "program", "program_sha256", "jobs_directory", "connection"
+    ]
+    require_keys(members, allowed, "action")?
+    let name_node = require_member(members, "name", "action")?
+    let digest_node = require_member(members, "program_sha256", "action")?
+    let target = EtlTarget {
+        program: read_path(document, members, "program")?,
+        program_sha256: read_text(document, digest_node, "action.program_sha256")?,
+        jobs_directory: read_path(document, members, "jobs_directory")?
+    }
+    let name = read_name(document, name_node, "action.name")?
+    etl_action(name, target, parse_connection(document, members)?)
+}
+
+fn read_path(document: yaml.Doc, members: Map<str, yaml.NodeId>, name: str)
+    -> str fails { Refusal } {
+    let node = require_member(members, name, "action")?
+    let path = read_text(document, node, name)?
+    if !path.starts_with("/") { fail refusal("E_PLAN_VALUE", name) }
+    path
+}
+
+fn parse_mode(document: yaml.Doc, members: Map<str, yaml.NodeId>) -> bool fails { Refusal } {
+    let .Some(node) = members.lookup("mode") else { return false }
+    let mode = read_text(document, node, "action.mode")?
+    if mode != "sync" && mode != "async" { fail refusal("E_PLAN_VALUE", "action.mode") }
+    mode == "async"
+}
+
+fn parse_lookup(document: yaml.Doc, members: Map<str, yaml.NodeId>) -> bool fails { Refusal } {
+    let .Some(node) = members.lookup("lookup") else { return false }
+    let value = read_scalar(document, node, "action.lookup")?
+    let .Flag(flag) = value else { fail refusal("E_PLAN_TYPE", "action.lookup") }
+    flag
+}
+
+fn parse_connection(document: yaml.Doc, members: Map<str, yaml.NodeId>)
+    -> str fails { Refusal } {
+    let .Some(node) = members.lookup("connection") else { return "default" }
+    read_name(document, node, "action.connection")?
+}
+
+fn parse_arguments(document: yaml.Doc, members: Map<str, yaml.NodeId>)
+    -> Vec<str> fails { Refusal } {
+    let arguments: Vec<str> = Vec.new()
+    let .Some(node) = members.lookup("arguments") else { return move arguments }
+    let items = read_items(document, node, "action.arguments")?
+    if items.len() > MAX_FIELDS { fail refusal("E_PLAN_LIMIT", "action.arguments") }
+    for item in items {
+        arguments.push(read_text(document, item, "action.arguments")?)
+    }
+    move arguments
+}

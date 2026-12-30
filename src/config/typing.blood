@@ -1,0 +1,64 @@
+namespace automate
+
+fn check_types(workflow: Workflow, catalog: Map<str, Action>) fails { Refusal } {
+    let actions: Vec<Action> = Vec.new()
+    for step in workflow.steps {
+        let .Some(action) = catalog.lookup(step.action) else {
+            fail refusal("E_PLAN_ACTION", "steps.${step.id}")
+        }
+        actions.push(move action)
+    }
+    for position in 0..workflow.steps.len() {
+        check_step(workflow.steps[position], actions, position)?
+    }
+}
+
+fn check_step(step: Step, actions: Vec<Action>, position: u64) fails { Refusal } {
+    let subject = "steps.${step.id}"
+    check_inputs(step, actions, position)?
+    let .Some(condition) = step.condition else { return }
+    let .Some(field) = find_field(actions[condition.step].outputs, condition.field) else {
+        fail refusal("E_PLAN_FIELD", subject)
+    }
+    if field.kind is .Any { return }
+    if !satisfies(condition.equals, field) { fail refusal("E_PLAN_VALUE", subject) }
+}
+
+fn check_inputs(step: Step, actions: Vec<Action>, position: u64) fails { Refusal } {
+    let subject = "steps.${step.id}.input"
+    let declared = index_fields(actions[position].inputs)
+    if step.inputs.len() != declared.len() { fail refusal("E_PLAN_INPUT", subject) }
+
+    for binding in step.inputs {
+        let .Some(kind) = declared.lookup(binding.name) else {
+            fail refusal("E_PLAN_INPUT", subject)
+        }
+        check_source(binding.source, kind, actions)?
+    }
+}
+
+fn check_source(source: InputSource, kind: FieldType, actions: Vec<Action>) fails { Refusal } {
+    match source {
+        .Run(_) => {},
+        .Output { step, field } => check_output(actions[step], field, kind)?,
+    }
+}
+
+fn check_output(action: Action, field: str, kind: FieldType) fails { Refusal } {
+    let .Some(output) = find_field(action.outputs, field) else {
+        fail refusal("E_PLAN_FIELD", action.name)
+    }
+    if kind is .Any || output.kind is .Any { return }
+    if !(output.kind == kind) { fail refusal("E_PLAN_TYPE", action.name) }
+}
+
+fn find_field(fields: Vec<FieldSpec>, name: str) -> Option<FieldSpec> {
+    for field in fields {
+        if field.name == name {
+            return .Some(FieldSpec {
+                name: field.name.clone(), kind: field.kind, allowed: field.allowed.clone()
+            })
+        }
+    }
+    .None
+}

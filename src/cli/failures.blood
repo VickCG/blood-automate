@@ -1,0 +1,17 @@
+namespace automate
+
+fn exit_for(code: str) -> u8 {
+    match code {
+        "E_BUSY" | "E_LEASE_LOST" | "E_BACKPRESSURE" | "E_TRANSITION" => EXIT_FAILURE,
+        "E_EFFECT_CONFLICT" | "E_STATE_CORRUPT" => EXIT_FAILURE,
+        _ => EXIT_USAGE,
+    }
+}
+
+fn report_code(code: str, subject: str) -> u8 needs { std.sys.Stdio } {
+    let status = match code {
+        "E_STATE_BUSY" | "E_STATE_FULL" | "E_STATE_IO" | "E_STATE" | "E_SYSTEM" => EXIT_FAILURE,
+        _ => exit_for(code),
+    }
+    report_refusal(refusal(code, subject), status)
+}

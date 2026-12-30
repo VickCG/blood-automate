@@ -1,0 +1,116 @@
+namespace automate
+
+struct ReplyFields {
+    protocol: i64
+    verdict: Option<Verdict>
+    handle: str
+    code: str
+    outputs: Map<str, Scalar>
+}
+
+fn tool_reply(result: ProcessResult) -> ActionReply {
+    match result.ending {
+        .NotStarted => bare_reply(.Retryable, "E_NOT_STARTED"),
+        .TimedOut => bare_reply(.Unknown, "E_TIMEOUT"),
+        .Cancelled => bare_reply(.Unknown, "E_CANCELLED"),
+        .Signalled => bare_reply(.Unknown, "E_ADAPTER_EXIT"),
+        .Exited(status) => finished_reply(result, status),
+    }
+}
+
+fn finished_reply(result: ProcessResult, status: u8) -> ActionReply {
+    if status != 0 { return bare_reply(.Unknown, "E_ADAPTER_EXIT") }
+    if result.is_overflowed { return bare_reply(.Unknown, "E_ADAPTER_REPLY") }
+    try {
+        parse_reply(result.stdout)?
+    } catch {
+        Refusal { .. } => bare_reply(.Unknown, "E_ADAPTER_REPLY"),
+    }
+}
+
+fn parse_reply(text: str) -> ActionReply fails { Refusal } {
+    let parsed = try std.json.Value.parse(text)
+    let .Ok(document) = move parsed else { fail refusal("E_ADAPTER_REPLY", "reply") }
+    let .Object { keys, values } = move document else {
+        fail refusal("E_ADAPTER_REPLY", "reply")
+    }
+    let fields = ReplyFields {
+        protocol: 0, verdict: .None, handle: "", code: "", outputs: Map.new()
+    }
+    let seen: Set<str> = Set.new()
+    for position in 0..keys.len() {
+        if !seen.insert(keys[position].clone()) { fail refusal("E_ADAPTER_REPLY", "reply") }
+        read_reply_field(mut fields, keys[position], values[position])?
+    }
+    complete_reply(move fields)?
+}
+
+fn read_reply_field(mut fields: ReplyFields, name: str, value: std.json.Value)
+    fails { Refusal } {
+    match name {
+        "protocol" => { fields.protocol = value.as_i64() ?? 0 },
+        "status" => { fields.verdict = parse_verdict(reply_text(value)?) },
+        "handle" => { fields.handle = reply_handle(value)? },
+        "code" => { fields.code = reply_text(value)? },
+        "output" => { fields.outputs = values_from(value.clone())? },
+        _ => { fail refusal("E_ADAPTER_REPLY", "reply") },
+    }
+}
+
+fn reply_text(value: std.json.Value) -> str fails { Refusal } {
+    let .Str { value: text } = value else { fail refusal("E_ADAPTER_REPLY", "reply") }
+    text.clone()
+}
+
+fn reply_handle(value: std.json.Value) -> str fails { Refusal } {
+    let handle = reply_text(value)?
+    if handle != "" && !is_valid_name(handle) { fail refusal("E_ADAPTER_REPLY", "handle") }
+    handle
+}
+
+fn parse_verdict(text: str) -> Option<Verdict> {
+    match text {
+        "succeeded" => .Some(.Succeeded),
+        "accepted" => .Some(.Accepted),
+        "pending" => .Some(.Pending),
+        "retryable" => .Some(.Retryable),
+        "failed" => .Some(.Failed),
+        "denied" => .Some(.Denied),
+        "absent" => .Some(.Absent),
+        "unknown" => .Some(.Unknown),
+        _ => .None,
+    }
+}
+
+fn complete_reply(move fields: ReplyFields) -> ActionReply fails { Refusal } {
+    let ReplyFields { protocol, verdict, handle, code, outputs } = move fields
+    if protocol != TOOL_PROTOCOL { fail refusal("E_ADAPTER_REPLY", "protocol") }
+    let .Some(known) = verdict else { fail refusal("E_ADAPTER_REPLY", "status") }
+    if code != "" && !is_safe_code(code) { fail refusal("E_ADAPTER_REPLY", "code") }
+    ActionReply {
+        verdict: known, outputs: move outputs, handle: move handle, code: move code
+    }
+}
+
+priv fn replied(stdout: str) -> ActionReply {
+    tool_reply(ProcessResult {
+        ending: .Exited(0), stdout: stdout.clone(), is_overflowed: false, stderr_tail: ""
+    })
+}
+
+test "a well formed reply keeps its verdict, handle, code and outputs" {
+    let source = r#"{"protocol":1,"status":"accepted","handle":"job-1","output":{"n":0}}"#
+    let reply = replied(source)
+    assert reply.verdict == .Accepted && reply.handle == "job-1"
+    assert reply.outputs.lookup("n") == .Some(Scalar.Number(0))
+}
+
+test "a reply that cannot be trusted leaves the outcome unknown" {
+    assert replied("done").code == "E_ADAPTER_REPLY"
+    assert replied(r#"{"protocol":2,"status":"succeeded"}"#).verdict == .Unknown
+    assert replied(r#"{"protocol":1,"status":"ok"}"#).verdict == .Unknown
+    let twice = r#"{"protocol":1,"status":"failed","status":"succeeded"}"#
+    assert replied(twice).verdict == .Unknown
+    let leaking = r#"{"protocol":1,"status":"failed","code":"password=abc"}"#
+    assert replied(leaking).code == "E_ADAPTER_REPLY"
+}

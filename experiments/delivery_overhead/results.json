@@ -1,0 +1,22 @@
+{
+  "kernel": "6.8.0-155-generic",
+  "cpus": 2,
+  "rows": 10000,
+  "repeats": 10,
+  "binary_bytes": 6355360,
+  "load_before_report": 1.0,
+  "engine_alone": {
+    "median_ms": 251.1,
+    "max_rss_kib": 11264
+  },
+  "workflow_with_engine": {
+    "median_ms": 354.4,
+    "max_rss_kib": 11392
+  },
+  "workflow_local": {
+    "median_ms": 44.9,
+    "max_rss_kib": 8960
+  },
+  "identical_delivered_files": 5,
+  "state_bytes_per_delivery_run": 9420
+}

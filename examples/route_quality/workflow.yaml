@@ -1,0 +1,21 @@
+version: 1
+id: route_quality
+trigger:
+  type: manual
+steps:
+  - id: observe
+    action: local.record
+    input:
+      result: {from: run, field: quality_status}
+  - id: eligible
+    action: local.record
+    needs: [observe]
+    when: {step: observe, field: result, equals: pass}
+    input:
+      result: {from: run, field: manifest_handle}
+  - id: held
+    action: local.record
+    needs: [observe]
+    when: {step: observe, field: result, equals: hold}
+    input:
+      result: {from: run, field: manifest_handle}

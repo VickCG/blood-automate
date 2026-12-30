@@ -1,0 +1,122 @@
+namespace automate
+
+const DEFAULT_WORKERS: u64 = 1
+const DEFAULT_DRAIN_SECONDS: u64 = 30
+const MAX_DRAIN_SECONDS: u64 = 3600
+
+@derive(std.Json)
+struct ServedReport {
+    contract: u64
+    status: str
+    dispatched: u64
+    occurrences: u64
+    aborted: u64
+}
+
+fn serve_command(arguments: Vec<str>) -> u8
+    needs {
+        std.sys.Fs, std.sys.Stdio, std.sys.Process, std.sys.Clock, std.sys.Random,
+        std.sys.Signals, PlanSource
+    }
+    fails { bsqlite.Error, Refusal, std.os.Errno, std.sys.IoError } {
+    let options = parse_options(arguments, ["--state", "--workers", "--drain-seconds"])?
+    let settings = read_settings(options)?
+    let path = single_operand(options)?
+    let service = parse_service(read_bounded_text(path, MAX_PLAN_BYTES)?)?
+    let entries = load_entries(service.entries, base_directory(path))?
+    let db = open_state(settings.state_directory)?
+    defer bsqlite.Database.close(move db)
+
+    let lock = std.sys.Fs.open("${settings.state_directory}/serve.lock", .ReadWriteCreate)?
+    defer std.sys.Fs.close(move lock)?
+    let taken = try std.sys.Fs.lock(lock, .ExclusiveNonBlocking)
+    if taken is .Err(_) { fail refusal("E_BUSY", "serve") }
+
+    let session = new_session(entries, settings, service.limits)
+    let served = serve_runs(mut db, mut session)?
+    finish_with(std.json.encode(ServedReport {
+        contract: OUTPUT_CONTRACT, status: "stopped", dispatched: served.dispatched,
+        occurrences: served.occurrences, aborted: served.aborted
+    }), EXIT_OK)
+}
+
+struct ServeFlags {
+    state_directory: str
+    workers: u64
+    drain_ms: u64
+}
+
+fn read_settings(options: Options) -> ServeFlags fails { Refusal } {
+    let workers = number_flag(options, Bound {
+        name: "--workers", fallback: DEFAULT_WORKERS, maximum: MAX_WORKERS
+    })?
+    if workers == 0 { fail refusal("E_USAGE", "--workers") }
+    let drain = number_flag(options, Bound {
+        name: "--drain-seconds", fallback: DEFAULT_DRAIN_SECONDS, maximum: MAX_DRAIN_SECONDS
+    })?
+    ServeFlags {
+        state_directory: required_flag(options, "--state")?, workers: workers,
+        drain_ms: drain * MS_PER_SECOND
+    }
+}
+
+fn new_session(move entries: Vec<ScheduledWorkflow>, flags: ServeFlags, limits: Map<str, u64>)
+    -> Session needs { std.sys.Fs } {
+    Session {
+        entries: move entries,
+        settings: ServeSettings {
+            program: own_program(), state_directory: flags.state_directory.clone(),
+            workers: flags.workers, drain_ms: flags.drain_ms, limits: limits.clone()
+        },
+        active: Map.new(), resting: Map.new(), plans: Map.new(), backlog: Vec.new(),
+        scanned_ms: 0, next_due_ms: 0, dispatched: 0, occurrences: 0
+    }
+}
+
+fn own_program() -> str needs { std.sys.Fs } {
+    try {
+        std.sys.Fs.read_link("/proc/self/exe")?
+    } catch {
+        std.sys.IoError => { "/proc/self/exe" }
+    }
+}
+
+fn base_directory(path: str) -> str {
+    let found: Option<u64> = try path.rfind("/")
+    let .Some(end) = found else { return "." }
+    if end == 0 { return "/" }
+    path[0u64..end].clone()
+}
+
+fn resolve_path(base: str, name: str) -> str {
+    if name == "" || name.starts_with("/") { return name.clone() }
+    "$base/$name"
+}
+
+fn load_entries(listed: Vec<ServiceEntry>, base: str)
+    -> Vec<ScheduledWorkflow> needs { std.sys.Fs } fails { Refusal } {
+    let entries: Vec<ScheduledWorkflow> = Vec.new()
+    let names: Set<str> = Set.new()
+    for listing in listed {
+        let entry = load_entry(listing, base)?
+        if !names.insert(entry.workflow.id.clone()) {
+            fail refusal("E_PLAN_DUPLICATE", "service.workflows")
+        }
+        entries.push(move entry)
+    }
+    move entries
+}
+
+fn load_entry(listing: ServiceEntry, base: str)
+    -> ScheduledWorkflow needs { std.sys.Fs } fails { Refusal } {
+    let source = read_bounded_text(resolve_path(base, listing.workflow), MAX_PLAN_BYTES)?
+    let actions_path = resolve_path(base, listing.actions)
+    let plan = compile_plan(source, read_catalog(actions_path)?)?
+    let input = read_input(resolve_path(base, listing.input))?
+    check_run_input(plan.workflow, plan.catalog, input)?
+    let Plan { workflow, catalog, source: compiled_source } = move plan
+    ScheduledWorkflow {
+        workflow: move workflow, catalog: move catalog, source: move compiled_source,
+        input: canonical_values(input), actions_path: move actions_path, next_ms: 0
+    }
+}

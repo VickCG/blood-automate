@@ -1,0 +1,43 @@
+namespace automate
+
+const PRODUCT_VERSION: str = "0.1.0-dev"
+const USAGE: str = "Usage: blood-automate validate FILE [--actions FILE] | run FILE --state DIR | inspect RUN --state DIR [--text] [--values] | resume RUN --state DIR | cancel RUN --state DIR | prune --state DIR | serve FILE --state DIR | schedule --state DIR | version | help"
+
+@derive(std.Json)
+struct VersionReport {
+    contract: u64
+    name: str
+    version: str
+}
+
+fn encode_version() -> str {
+    std.json.encode(VersionReport {
+        contract: OUTPUT_CONTRACT, name: "blood-automate", version: PRODUCT_VERSION
+    })
+}
+
+fn show_help() -> u8 needs { std.sys.Stdio } {
+    std.sys.Stdio.eprintln(USAGE)
+    EXIT_OK
+}
+
+pub fn main() -> u8
+    needs {
+        std.sys.Fs, std.sys.Stdio, std.sys.Env, std.sys.Process, std.sys.Clock, std.sys.Random,
+        std.sys.Signals
+    } {
+    let arguments = std.os.args()
+    if arguments.len() == 1 && arguments[0] == "version" {
+        return finish_with(encode_version(), EXIT_OK)
+    }
+    if arguments.len() == 1 && arguments[0] == "help" { return show_help() }
+    if arguments.len() == 0 { return report_usage() }
+    provide { ActionGateway.Registered, ProcessSignals, PlanSource.Compiled } {
+        run_command(arguments)
+    }
+}
+
+test "the version report keeps its contract fields" {
+    let expected = r#"{"contract":1,"name":"blood-automate","version":"0.1.0-dev"}"#
+    assert encode_version() == expected
+}

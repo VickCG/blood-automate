@@ -1,0 +1,18 @@
+namespace automate
+
+const FINISHED_BEFORE: str = "SELECT run_id FROM runs WHERE status IN ('succeeded', 'failed', 'stopped', 'cancelled') AND updated_ms < ?1"
+
+fn prune_finished_runs(mut db: bsqlite.Database, before_ms: u64)
+    -> u64 needs { std.sys.Fs } fails { bsqlite.Error } {
+    db.transaction_immediate { mut tx =>
+        let history = "DELETE FROM occurrences WHERE recorded_ms < ?1 AND run_id NOT IN (SELECT run_id FROM runs WHERE status NOT IN ('succeeded', 'failed', 'stopped', 'cancelled'))"
+        let _ = execute(mut tx, history, [int_value(before_ms)])?
+        for table in ["events", "attempts", "effects", "steps"] {
+            let sql = "DELETE FROM $table WHERE run_id IN ($FINISHED_BEFORE)"
+            let _ = execute(mut tx, sql, [int_value(before_ms)])?
+        }
+        execute(mut tx, "DELETE FROM runs WHERE run_id IN ($FINISHED_BEFORE)", [
+            int_value(before_ms)
+        ])?
+    }?
+}

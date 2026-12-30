@@ -1,0 +1,80 @@
+namespace automate
+
+fn advance_etl(call: ActionCall, target: EtlTarget, results: Vec<ProcessResult>)
+    -> ActionStep needs { std.sys.Fs } {
+    try {
+        next_etl_step(call, target, results)?
+    } catch {
+        Refusal { code, subject: _ } => .Finish(refused_by_adapter(call.operation, code)),
+    }
+}
+
+fn refused_by_adapter(operation: Operation, code: str) -> ActionReply {
+    if operation == .Perform { return bare_reply(.Failed, code) }
+    bare_reply(.Unknown, code)
+}
+
+fn next_etl_step(call: ActionCall, target: EtlTarget, results: Vec<ProcessResult>)
+    -> ActionStep needs { std.sys.Fs } fails { Refusal } {
+    let job = load_etl_job(target, call)?
+    if results.len() == 0 {
+        check_program(target)?
+        return .Invoke(first_command(call.operation, target, job)?)
+    }
+    let last = results[results.len() - 1]
+    if command_failure(call.operation, last) is .Some(reply) { return .Finish(reply) }
+    match call.operation {
+        .Perform => after_perform(target, job, results)?,
+        .Lookup => after_lookup(target, job, results)?,
+        .Poll => .Finish(bare_reply(.Unknown, "E_ADAPTER_STEPS")),
+    }
+}
+
+fn first_command(operation: Operation, target: EtlTarget, job: EtlJob)
+    -> Invocation fails { Refusal } {
+    match operation {
+        .Perform => etl_command(target, job, ["bundle-check", "job.json"]),
+        .Lookup => etl_command(target, job, ["bundle-status", "."]),
+        .Poll => { fail refusal("E_ADAPTER_STEPS", "poll") },
+    }
+}
+
+fn etl_command(target: EtlTarget, job: EtlJob, arguments: Vec<str>) -> Invocation {
+    Invocation {
+        program: target.program.clone(), arguments: arguments.clone(),
+        directory: job.directory.clone(), input: ""
+    }
+}
+
+fn after_perform(target: EtlTarget, job: EtlJob, results: Vec<ProcessResult>)
+    -> ActionStep needs { std.sys.Fs } fails { Refusal } {
+    if results.len() == 1 {
+        return .Invoke(etl_command(target, job, ["bundle-status", "."]))
+    }
+    if results.len() == 2 {
+        if attempt_state(results[1])? == "running" {
+            return .Finish(bare_reply(.Retryable, "E_LOCKED"))
+        }
+        return .Invoke(etl_command(target, job, ["bundle", "job.json"]))
+    }
+    .Finish(verify_delivery(job, results[2].stdout)?)
+}
+
+fn after_lookup(target: EtlTarget, job: EtlJob, results: Vec<ProcessResult>)
+    -> ActionStep needs { std.sys.Fs } fails { Refusal } {
+    if results.len() > 1 { return .Finish(verify_delivery(job, results[1].stdout)?) }
+    let state = attempt_state(results[0])?
+    if state == "running" { return .Finish(bare_reply(.Pending, "E_LOCKED")) }
+    if state == "published" {
+        return .Invoke(etl_command(target, job, ["bundle", "job.json"]))
+    }
+    .Finish(bare_reply(.Absent, ""))
+}
+
+fn attempt_state(result: ProcessResult) -> str fails { Refusal } {
+    let state = text_member(parse_object(result.stdout)?, "state")?
+    match state {
+        "absent" | "running" | "interrupted" | "published" => state,
+        _ => { fail refusal("E_DELIVERY_REPORT", "state") },
+    }
+}

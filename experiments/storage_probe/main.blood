@@ -1,0 +1,188 @@
+namespace storage_probe
+
+const BUSY_TIMEOUT_NS: i64 = 5_000_000_000
+const SCHEMA_VERSION: i64 = 2
+
+@derive(Copy)
+pub struct Refused {}
+
+fn say(line: str) needs { std.sys.Stdio } fails { std.sys.IoError } {
+    let writer = std.io.StdoutWriter.new()
+    writer.write_str(line)?
+    writer.write_str("\n")?
+    writer.finish()?
+}
+
+fn open_store(path: str) -> bsqlite.Database needs { std.sys.Fs } fails { bsqlite.Error } {
+    let db = bsqlite.Database.open_rw(path)?
+    errdefer bsqlite.Database.close(move db)
+    db.set_busy_timeout(std.time.Duration { ns: BUSY_TIMEOUT_NS })
+    let _ = db.exec("PRAGMA journal_mode=WAL")?
+    let _ = db.exec("PRAGMA synchronous=FULL")?
+    db
+}
+
+fn read_int(mut db: bsqlite.Database, sql: str)
+    -> i64 needs { std.sys.Fs } fails { bsqlite.Error, Refused } {
+    let rows = db.query(sql)?
+    let .Some(cell) = rows.cell(0, 0) else { fail Refused {} }
+    let .Some(value) = cell.as_i64() else { fail Refused {} }
+    value
+}
+
+fn read_text(mut db: bsqlite.Database, sql: str)
+    -> str needs { std.sys.Fs } fails { bsqlite.Error, Refused } {
+    let rows = db.query(sql)?
+    let .Some(cell) = rows.cell(0, 0) else { fail Refused {} }
+    let .Some(value) = cell.as_str() else { fail Refused {} }
+    value
+}
+
+fn create_schema(mut db: bsqlite.Database) needs { std.sys.Fs } fails { bsqlite.Error } {
+    db.transaction_immediate { mut tx =>
+        let _ = tx.exec("CREATE TABLE runs (run_id TEXT PRIMARY KEY, version INTEGER NOT NULL)")?
+        let _ = tx.exec("CREATE TABLE events (seq INTEGER PRIMARY KEY, kind TEXT NOT NULL)")?
+        let _ = tx.exec("INSERT INTO runs VALUES ('probe', 0)")?
+        let _ = tx.exec("PRAGMA user_version=1")?
+    }?
+}
+
+fn append_event(mut db: bsqlite.Database, sequence: i64)
+    needs { std.sys.Fs } fails { bsqlite.Error } {
+    db.transaction_immediate { mut tx =>
+        let values: Vec<bsqlite.OwnedVal> = [bsqlite.OwnedVal.Int(sequence), bsqlite.OwnedVal.text("step")]
+        let _ = tx.exec_params("INSERT INTO events VALUES (?1, ?2)", values.view_of())?
+        let _ = tx.exec("UPDATE runs SET version = version + 1 WHERE run_id = 'probe'")?
+    }?
+}
+
+fn write_events(mut db: bsqlite.Database, count: i64)
+    needs { std.sys.Fs, std.sys.Stdio } fails { bsqlite.Error, std.sys.IoError, Refused } {
+    let first = read_int(mut db, "SELECT version FROM runs")?
+    for offset in 1..=count {
+        append_event(mut db, first + offset)?
+        say("ack ${first + offset}")?
+    }
+}
+
+fn report_state(mut db: bsqlite.Database)
+    needs { std.sys.Fs, std.sys.Stdio } fails { bsqlite.Error, std.sys.IoError, Refused } {
+    let events = read_int(mut db, "SELECT count(*) FROM events")?
+    let version = read_int(mut db, "SELECT version FROM runs")?
+    let schema = read_int(mut db, "PRAGMA user_version")?
+    let journal = read_text(mut db, "PRAGMA journal_mode")?
+    let synchronous = read_int(mut db, "PRAGMA synchronous")?
+    let integrity = read_text(mut db, "PRAGMA integrity_check")?
+    say("events=$events version=$version schema=$schema journal=$journal")?
+    say("synchronous=$synchronous integrity=$integrity")?
+}
+
+fn hold_writer(mut db: bsqlite.Database, millis: u64)
+    needs { std.sys.Fs, std.sys.Stdio, std.sys.Clock } fails { bsqlite.Error, std.sys.IoError } {
+    let _ = db.exec("BEGIN IMMEDIATE")?
+    let _ = db.exec("UPDATE runs SET version = version")?
+    say("holding")?
+    std.sys.Clock.sleep(std.time.Duration { ns: millis.to_i64() * 1_000_000 })
+    let _ = db.exec("COMMIT")?
+    say("released")?
+}
+
+fn try_write(mut db: bsqlite.Database, timeout_ns: i64)
+    needs { std.sys.Fs, std.sys.Stdio } fails { bsqlite.Error, std.sys.IoError } {
+    db.set_busy_timeout(std.time.Duration { ns: timeout_ns })
+    try {
+        let _ = db.exec("BEGIN IMMEDIATE")?
+        let _ = db.exec("COMMIT")?
+        say("acquired")?
+    } catch {
+        bsqlite.Error.Busy => { say("busy")? }
+        _ => ?
+    }
+}
+
+fn migrate(mut db: bsqlite.Database)
+    needs { std.sys.Fs, std.sys.Stdio } fails { bsqlite.Error, std.sys.IoError, Refused } {
+    let schema = read_int(mut db, "PRAGMA user_version")?
+    if schema > SCHEMA_VERSION {
+        say("refused schema=$schema")?
+        return
+    }
+    if schema == SCHEMA_VERSION {
+        say("current schema=$schema")?
+        return
+    }
+    db.transaction_immediate { mut tx =>
+        let _ = tx.exec("ALTER TABLE events ADD COLUMN detail TEXT")?
+        let _ = tx.exec("PRAGMA user_version=2")?
+    }?
+    say("migrated schema=$SCHEMA_VERSION")?
+}
+
+fn append_journal(path: str, count: u64)
+    needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
+    let file = std.sys.Fs.open(path, .Append)?
+    defer std.sys.Fs.close_quiet(move file)
+    for sequence in 1..=count {
+        let line = std.bytes.of_str("{\"seq\":$sequence,\"kind\":\"step\",\"run\":\"probe\"}\n")
+        std.sys.Fs.write_all(file, line.view_of())?
+        std.sys.Fs.sync(file, .Stable)?
+        say("ack $sequence")?
+    }
+}
+
+fn report_peak_memory() needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, Refused } {
+    let bytes = std.sys.Fs.read("/proc/self/status")?
+    let status = std.bytes.Bytes.new()
+    status.push_bytes(bytes.view_of())
+    let text = try status.to_str()
+    let .Ok(lines) = move text else { fail Refused {} }
+    for line in lines.lines() {
+        if line.starts_with("VmHWM:") { say(line.trim())? }
+    }
+}
+
+fn parse_count(arguments: Vec<str>) -> u64 {
+    if arguments.len() < 3 { return 0 }
+    std.num.parse_u64(arguments[2]) ?? 0
+}
+
+fn run_mode(mut db: bsqlite.Database, arguments: Vec<str>)
+    needs { std.sys.Fs, std.sys.Stdio, std.sys.Clock }
+    fails { bsqlite.Error, std.sys.IoError, Refused } {
+    let mode = arguments[0].clone()
+    let count = parse_count(arguments)
+    if mode == "init" { create_schema(mut db)? }
+    if mode == "write" { write_events(mut db, count.to_i64())? }
+    if mode == "read" { report_state(mut db)? }
+    if mode == "hold" { hold_writer(mut db, count)? }
+    if mode == "try" { try_write(mut db, count.to_i64() * 1_000_000)? }
+    if mode == "migrate" { migrate(mut db)? }
+}
+
+fn run_store(arguments: Vec<str>)
+    needs { std.sys.Fs, std.sys.Stdio, std.sys.Clock }
+    fails { bsqlite.Error, std.sys.IoError, Refused } {
+    let db = open_store(arguments[1])?
+    defer bsqlite.Database.close(move db)
+    run_mode(mut db, arguments)?
+}
+
+pub fn main() -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Clock, std.sys.Env } {
+    let arguments = std.os.args()
+    if arguments.len() < 2 { return 2 }
+    try {
+        if arguments[0] == "journal" {
+            append_journal(arguments[1], parse_count(arguments))?
+            report_peak_memory()?
+            return 0
+        }
+        run_store(arguments)?
+        report_peak_memory()?
+        0
+    } catch {
+        bsqlite.Error.Busy => { 4 }
+        std.sys.IoError => { 6 }
+        Refused => { 7 }
+        _ => { 5 }
+    }
+}

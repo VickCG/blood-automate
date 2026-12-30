@@ -1,0 +1,56 @@
+namespace automate
+
+pub struct ToolTarget {
+    pub program: str
+    pub arguments: Vec<str>
+}
+
+pub struct EtlTarget {
+    pub program: str
+    pub program_sha256: str
+    pub jobs_directory: str
+}
+
+pub enum Connector {
+    Local,
+    Tool(ToolTarget),
+    BloodEtl(EtlTarget),
+}
+
+pub struct Action {
+    pub name: str
+    pub connector: Connector
+    pub inputs: Vec<FieldSpec>
+    pub outputs: Vec<FieldSpec>
+    pub is_async: bool
+    pub can_lookup: bool
+    pub connection: str
+    pub poll_seconds: u64
+}
+
+fn local_record() -> Action {
+    let result = FieldSpec { name: "result", kind: .Any, allowed: [] }
+    let output = FieldSpec { name: "result", kind: .Any, allowed: [] }
+    Action {
+        name: "local.record", connector: .Local, inputs: [move result], outputs: [move output],
+        is_async: false, can_lookup: true, connection: "local", poll_seconds: 0
+    }
+}
+
+fn etl_action(name: str, target: EtlTarget, connection: str) -> Action {
+    let job = FieldSpec { name: "job", kind: .Text, allowed: [] }
+    let outputs: Vec<FieldSpec> = [
+        text_field("quality_status", ["pass", "hold"]), text_field("manifest_handle", []),
+        text_field("manifest_sha256", []), text_field("run_id", []),
+        text_field("attempt_id", []),
+        FieldSpec { name: "rejected_rows", kind: .Integer, allowed: [] }
+    ]
+    Action {
+        name: name.clone(), connector: .BloodEtl(EtlTarget {
+            program: target.program.clone(), program_sha256: target.program_sha256.clone(),
+            jobs_directory: target.jobs_directory.clone()
+        }),
+        inputs: [move job], outputs: move outputs, is_async: false, can_lookup: true,
+        connection: connection.clone(), poll_seconds: 0
+    }
+}

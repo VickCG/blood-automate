@@ -1,0 +1,45 @@
+namespace automate
+
+fn order_steps(steps: Vec<Step>) -> Vec<u64> fails { Refusal } {
+    let blockers = [step.needs.len() for step in steps]
+    let dependents = list_dependents(steps)
+    let ready: std.BTreeSet<u64> = std.BTreeSet.new()
+    for position in 0..steps.len() {
+        if blockers[position] == 0 { let _ = ready.insert(position) }
+    }
+    let order: Vec<u64> = Vec.new()
+
+    while ready.first_cloned() is .Some(position) {
+        let _ = ready.remove(position)
+        order.push(position)
+        release_dependents(dependents[position], mut blockers, mut ready)
+    }
+    if order.len() != steps.len() { fail refusal("E_PLAN_CYCLE", "steps") }
+    move order
+}
+
+fn list_dependents(steps: Vec<Step>) -> Vec<Vec<u64>> {
+    let dependents: Vec<Vec<u64>> = Vec.new()
+    for _ in 0..steps.len() {
+        dependents.push(Vec.new())
+    }
+    for position in 0..steps.len() {
+        record_edges(steps[position].needs, position, mut dependents)
+    }
+    move dependents
+}
+
+fn record_edges(needs: Vec<u64>, position: u64, mut dependents: Vec<Vec<u64>>) {
+    for upstream in needs {
+        dependents[upstream].push(position)
+    }
+}
+
+fn release_dependents(
+    dependents: Vec<u64>, mut blockers: Vec<u64>, mut ready: std.BTreeSet<u64>,
+) {
+    for position in dependents {
+        blockers[position] -= 1
+        if blockers[position] == 0 { let _ = ready.insert(position) }
+    }
+}

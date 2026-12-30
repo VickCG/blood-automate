@@ -1,0 +1,41 @@
+namespace automate
+
+pub struct Workflow {
+    pub id: str
+    pub trigger: Trigger
+    pub steps: Vec<Step>
+    pub order: Vec<u64>
+}
+
+@derive(Copy)
+pub enum Trigger {
+    Manual,
+    Interval(Schedule),
+}
+
+pub struct Step {
+    pub id: str
+    pub action: str
+    pub needs: Vec<u64>
+    pub inputs: Vec<InputBinding>
+    pub condition: Option<Condition>
+    pub timeout_seconds: u64
+    pub deadline_seconds: u64
+    pub max_attempts: u64
+}
+
+pub struct InputBinding {
+    pub name: str
+    pub source: InputSource
+}
+
+pub enum InputSource {
+    Run(str),
+    Output { step: u64, field: str },
+}
+
+pub struct Condition {
+    pub step: u64
+    pub field: str
+    pub equals: Scalar
+}

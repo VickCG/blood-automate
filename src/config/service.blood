@@ -1,0 +1,83 @@
+namespace automate
+
+const SERVICE_VERSION: u64 = 1
+const MAX_SCHEDULED_WORKFLOWS: u64 = 1000
+const MAX_WORKERS: u64 = 8
+
+pub struct ServiceEntry {
+    pub workflow: str
+    pub actions: str
+    pub input: str
+}
+
+pub struct ServiceConfig {
+    pub entries: Vec<ServiceEntry>
+    pub limits: Map<str, u64>
+}
+
+fn parse_service(content: str) -> ServiceConfig fails { Refusal } {
+    let document = load_document(content)?
+    let .Some(root) = document.root_id() else { fail refusal("E_PLAN_SYNTAX", "document") }
+    let members = read_members(document, root, "service")?
+    require_keys(members, ["version", "workflows", "connections"], "service")?
+    let version = require_member(members, "version", "service")?
+    if read_unsigned(document, version, "service.version")? != SERVICE_VERSION {
+        fail refusal("E_PLAN_VERSION", "service.version")
+    }
+    let listed = require_member(members, "workflows", "service")?
+    let items = read_items(document, listed, "service.workflows")?
+    if items.len() == 0 || items.len() > MAX_SCHEDULED_WORKFLOWS {
+        fail refusal("E_PLAN_LIMIT", "service.workflows")
+    }
+
+    let entries: Vec<ServiceEntry> = Vec.new()
+    for item in items {
+        entries.push(parse_entry(document, item)?)
+    }
+    ServiceConfig { entries: move entries, limits: parse_limits(document, members)? }
+}
+
+fn parse_entry(document: yaml.Doc, node: yaml.NodeId) -> ServiceEntry fails { Refusal } {
+    let members = read_members(document, node, "service.workflow")?
+    require_keys(members, ["workflow", "actions", "input"], "service.workflow")?
+    let workflow = require_member(members, "workflow", "service.workflow")?
+    ServiceEntry {
+        workflow: read_text(document, workflow, "service.workflow")?,
+        actions: read_file_name(document, members, "actions")?,
+        input: read_file_name(document, members, "input")?
+    }
+}
+
+fn read_file_name(document: yaml.Doc, members: Map<str, yaml.NodeId>, name: str)
+    -> str fails { Refusal } {
+    let .Some(node) = members.lookup(name) else { return "" }
+    read_text(document, node, name)?
+}
+
+fn parse_limits(document: yaml.Doc, members: Map<str, yaml.NodeId>)
+    -> Map<str, u64> fails { Refusal } {
+    let limits: Map<str, u64> = Map.new()
+    let .Some(node) = members.lookup("connections") else { return move limits }
+    let declared = read_members(document, node, "service.connections")?
+    let names = [name.clone() for name in declared.keys_view()]
+    for name in names {
+        let value = require_member(declared, name, "service.connections")?
+        limits.insert(name.clone(), read_limit(document, value)?)
+    }
+    move limits
+}
+
+fn read_limit(document: yaml.Doc, node: yaml.NodeId) -> u64 fails { Refusal } {
+    let limit = read_unsigned(document, node, "service.connections")?
+    if limit == 0 || limit > MAX_WORKERS {
+        fail refusal("E_PLAN_LIMIT", "service.connections")
+    }
+    limit
+}
+
+test "a service file names its workflows and connection limits" {
+    let text = "{version: 1, workflows: [{workflow: a.yaml, input: a.json}], connections: {warehouse: 2}}"
+    let service = parse_service(text)?
+    assert service.entries.len() == 1 && service.entries[0].input == "a.json"
+    assert service.entries[0].actions == "" && (service.limits.lookup("warehouse") ?? 0) == 2
+}

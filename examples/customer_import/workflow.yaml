@@ -1,0 +1,69 @@
+version: 1
+id: customer_import
+trigger:
+  type: manual
+steps:
+  - id: crawl
+    action: customer.crawl
+    input:
+      source: {from: run, field: source}
+      period: {from: run, field: period}
+    deadline_seconds: 86400
+  - id: prepare
+    action: customer.prepare_delivery
+    needs: [crawl]
+    input:
+      evidence: {from: crawl, field: evidence}
+      expected_revision: {from: run, field: expected_revision}
+  - id: process
+    action: blood_etl.bundle
+    needs: [prepare]
+    input:
+      job: {from: prepare, field: job}
+    timeout_seconds: 900
+  - id: import_passed
+    action: customer.import
+    needs: [process]
+    when: {step: process, field: quality_status, equals: pass}
+    input:
+      delivery: {from: process, field: manifest_handle}
+      digest: {from: process, field: manifest_sha256}
+      expected_revision: {from: run, field: expected_revision}
+  - id: review_held
+    action: customer.review
+    needs: [process]
+    when: {step: process, field: quality_status, equals: hold}
+    input:
+      delivery: {from: process, field: manifest_handle}
+      digest: {from: process, field: manifest_sha256}
+      period: {from: run, field: period}
+    deadline_seconds: 604800
+  - id: import_approved
+    action: customer.import_approved
+    needs: [process, review_held]
+    input:
+      delivery: {from: process, field: manifest_handle}
+      digest: {from: process, field: manifest_sha256}
+      expected_revision: {from: run, field: expected_revision}
+      authorization: {from: review_held, field: authorization}
+  - id: review_refused
+    action: customer.review
+    needs: [import_passed, process]
+    when: {step: import_passed, field: disposition, equals: hold}
+    input:
+      delivery: {from: process, field: manifest_handle}
+      digest: {from: process, field: manifest_sha256}
+      period: {from: run, field: period}
+    deadline_seconds: 604800
+  - id: notify
+    action: customer.notify
+    needs: [import_passed]
+    when: {step: import_passed, field: disposition, equals: published}
+    input:
+      receipt: {from: import_passed, field: receipt}
+  - id: notify_approved
+    action: customer.notify
+    needs: [import_approved]
+    when: {step: import_approved, field: disposition, equals: published}
+    input:
+      receipt: {from: import_approved, field: receipt}

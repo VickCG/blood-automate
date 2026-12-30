@@ -1,0 +1,145 @@
+namespace automate
+
+const DEFAULT_CONNECTION_LIMIT: u64 = 1
+const REST_AFTER_FAILURE_MS: u64 = 30_000
+const REST_AFTER_SUCCESS_MS: u64 = 200
+const PUBLISH_ONLY: str = "-"
+const RESCAN_MS: u64 = 100
+
+pub struct ServeSettings {
+    pub program: str
+    pub state_directory: str
+    pub workers: u64
+    pub drain_ms: u64
+    pub limits: Map<str, u64>
+}
+
+pub struct Session {
+    pub entries: Vec<ScheduledWorkflow>
+    pub settings: ServeSettings
+    pub active: Map<str, str>
+    pub resting: Map<str, u64>
+    pub plans: Map<str, Workflow>
+    pub backlog: Vec<str>
+    pub scanned_ms: u64
+    pub next_due_ms: u64
+    pub dispatched: u64
+    pub occurrences: u64
+}
+
+fn record_finished(mut session: Session, finished: Vec<Finished>) needs { std.sys.Clock } {
+    for worker in finished {
+        let rest = if worker.is_clean { REST_AFTER_SUCCESS_MS } else { REST_AFTER_FAILURE_MS }
+        let _ = session.active.remove(worker.run_id)
+        session.resting.insert(worker.run_id.clone(), now_ms() + rest)
+    }
+}
+
+fn forget_rested(mut session: Session) needs { std.sys.Clock } {
+    let now = now_ms()
+    let names = [name.clone() for name in session.resting.keys_view()]
+    for name in names {
+        if (session.resting.lookup(name) ?? 0) <= now { let _ = session.resting.remove(name) }
+    }
+}
+
+fn find_entry(entries: Vec<ScheduledWorkflow>, workflow_id: str) -> Option<u64> {
+    for position in 0..entries.len() {
+        if entries[position].workflow.id == workflow_id { return .Some(position) }
+    }
+    .None
+}
+
+fn is_connection_full(session: Session, connection: str) -> bool {
+    let limit = session.settings.limits.lookup(connection) ?? DEFAULT_CONNECTION_LIMIT
+    let busy: u64 = 0
+    for name in session.active.keys_view() {
+        if (session.active.lookup(name) ?? "") == connection { busy += 1 }
+    }
+    busy >= limit
+}
+
+fn is_driven_elsewhere(run: RunRecord) -> bool needs { std.sys.Fs, std.sys.Clock } {
+    run.owner != "" && run.lease_ms > now_ms() && is_process_alive(run.owner)
+}
+
+fn remember_plan(mut db: bsqlite.Database, mut session: Session, run: RunRecord)
+    needs { std.sys.Fs, PlanSource } fails { bsqlite.Error, Refusal } {
+    let key = "${run.workflow_id}@${run.revision}"
+    if session.plans.contains(key) { return }
+    let .Some(position) = find_entry(session.entries, run.workflow_id) else { return }
+    let definition = load_definition(mut db, run)?
+    let compiled = PlanSource.compile(definition.source, session.entries[position].catalog)
+    let .Some(workflow) = move compiled else { return }
+    session.plans.insert(move key, move workflow)
+}
+
+fn run_connection(mut db: bsqlite.Database, session: Session, run: RunRecord)
+    -> Option<str> needs { std.sys.Fs, std.sys.Clock } fails { bsqlite.Error, Refusal } {
+    let .Some(position) = find_entry(session.entries, run.workflow_id) else { return .None }
+    let key = "${run.workflow_id}@${run.revision}"
+    let .Some(workflow) = session.plans.lookup(key) else { return .Some("default") }
+    let records = load_steps(mut db, run.run_id)?
+    let readiness = Readiness { now_ms: now_ms(), is_cancelling: run.is_cancel_requested }
+    let .Some(step) = next_position(workflow, records, readiness) else {
+        return unpublished_connection(records, run)
+    }
+    .Some(step_connection(workflow, session.entries[position].catalog, step))
+}
+
+fn unpublished_connection(records: Vec<StepRecord>, run: RunRecord) -> Option<str> {
+    let statuses = [record.status for record in records]
+    let derived = derive_run_status(statuses, run.is_cancel_requested)
+    if run_status_name(derived) == run.status { return .None }
+    .Some(PUBLISH_ONLY)
+}
+
+fn plan_launch(mut db: bsqlite.Database, mut session: Session, run_id: str)
+    -> Option<Launch>
+    needs { std.sys.Fs, std.sys.Clock, PlanSource }
+    fails { bsqlite.Error, Refusal } {
+    if session.active.contains(run_id) || session.resting.contains(run_id) { return .None }
+    let found = find_unfinished_run(mut db, run_id)?
+    let .Some(run) = move found else { return .None }
+    if is_driven_elsewhere(run) { return .None }
+    let .Some(position) = find_entry(session.entries, run.workflow_id) else { return .None }
+    remember_plan(mut db, mut session, run)?
+    let wanted = run_connection(mut db, session, run)?
+    let .Some(connection) = move wanted else { return .None }
+    if is_connection_full(session, connection) { return .None }
+    .Some(Launch {
+        program: session.settings.program.clone(),
+        state_directory: session.settings.state_directory.clone(), run_id: run.run_id.clone(),
+        connection: move connection,
+        actions_path: session.entries[position].actions_path.clone()
+    })
+}
+
+fn refill_backlog(mut db: bsqlite.Database, mut session: Session)
+    needs { std.sys.Fs, std.sys.Clock } fails { bsqlite.Error, Refusal } {
+    if session.backlog.len() > 0 || now_ms() < session.scanned_ms + RESCAN_MS { return }
+    session.backlog = list_due_run_ids(mut db, now_ms())?
+    session.scanned_ms = now_ms()
+}
+
+fn offer_runs(mut db: bsqlite.Database, mut session: Session, mut pool: Vec<PoolWorker>)
+    needs { std.sys.Fs, std.sys.Clock, std.sys.Process, PlanSource }
+    fails { bsqlite.Error, Refusal } {
+    refill_backlog(mut db, mut session)?
+    while pool.len() < session.settings.workers && session.backlog.len() > 0 {
+        let run_id = session.backlog.pop() ?? ""
+        let planned = plan_launch(mut db, mut session, run_id)?
+        let .Some(launch) = move planned else { continue }
+        launch_run(mut session, mut pool, move launch)
+    }
+}
+
+fn launch_run(mut session: Session, mut pool: Vec<PoolWorker>, move launch: Launch)
+    needs { std.sys.Clock, std.sys.Process } {
+    if start_worker(mut pool, launch) {
+        session.active.insert(launch.run_id.clone(), launch.connection.clone())
+        session.dispatched += 1
+        return
+    }
+    session.resting.insert(launch.run_id.clone(), now_ms() + REST_AFTER_FAILURE_MS)
+}

@@ -1,0 +1,7 @@
+version: 1
+actions:
+  - name: blood_etl.bundle
+    connector: blood_etl
+    program: /opt/blood-etl/blood-etl
+    program_sha256: "0000000000000000000000000000000000000000000000000000000000000000"
+    jobs_directory: /var/lib/automation/jobs

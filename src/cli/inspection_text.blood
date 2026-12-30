@@ -1,0 +1,106 @@
+namespace automate
+
+const LABEL_WIDTH: u64 = 11
+const NAME_WIDTH: u64 = 24
+const STATUS_WIDTH: u64 = 15
+const ATTEMPT_WIDTH: u64 = 7
+
+fn inspection_text(inspection: Inspection) -> str fails { Refusal } {
+    let text = ""
+    push_summary(mut text, inspection)
+    push_steps(mut text, inspection)?
+    push_timeline(mut text, inspection)
+    text
+}
+
+fn push_field(mut text: str, label: str, value: str) {
+    let shown = if value == "" { "-" } else { value.clone() }
+    text.push("${padded(label, LABEL_WIDTH)}$shown\n")
+}
+
+fn push_summary(mut text: str, inspection: Inspection) {
+    let run = inspection.run
+    push_field(mut text, "run", run.run_id)
+    push_field(mut text, "workflow", "${run.workflow_id} (revision ${run.revision})")
+    push_field(mut text, "status", run.status)
+    push_field(mut text, "elapsed", seconds_text(elapsed_ms(inspection)))
+    push_field(mut text, "next wake", wake_text(run.wake_ms, inspection.now_ms))
+    push_field(mut text, "current", current_step(inspection.records))
+    push_field(mut text, "hold", hold_reason(inspection.records))
+    let actions = comma_list(permitted_actions(run.status))
+    push_field(mut text, "you can", if actions == "" { "nothing" } else { actions })
+}
+
+fn push_steps(mut text: str, inspection: Inspection) fails { Refusal } {
+    text.push("\n${step_row(["STEP", "STATUS", "ATTEMPT", "CODE"])}OUTPUT\n")
+    for record in inspection.records {
+        let row = step_row([
+            record.step_id.clone(), step_status_name(record.status), "${record.attempt}",
+            record.code.clone()
+        ])
+        text.push("$row${output_text(record, inspection.values)?}\n")
+    }
+}
+
+fn step_row(cells: Vec<str>) -> str {
+    let name = padded(cells[0], NAME_WIDTH)
+    let status = padded(cells[1], STATUS_WIDTH)
+    let attempt = padded(cells[2], ATTEMPT_WIDTH)
+    let code = padded(cells[3], NAME_WIDTH)
+    "$name  $status  $attempt  $code  "
+}
+
+fn output_text(record: StepRecord, values: OutputValues) -> str fails { Refusal } {
+    let outputs = decode_output(record)?
+    let ordered = [name.clone() for name in outputs.keys_view()]
+    ordered.sort()
+    if ordered.len() == 0 { return "-" }
+    match values {
+        .Shown => std.json.encode(object_from(outputs, ordered)),
+        .Hidden => "${comma_list(ordered)} (hidden)",
+    }
+}
+
+fn push_timeline(mut text: str, inspection: Inspection) {
+    text.push("\nTIMELINE")
+    let created = inspection.run.created_ms
+    for event in inspection.events {
+        let offset = seconds_text(event.at_ms - std.num.min(event.at_ms, created))
+        text.push("\n+$offset  ${event.kind}${suffix_text(event)}")
+    }
+}
+
+fn suffix_text(event: Note) -> str {
+    if event.step_id == "" && event.code == "" { return "" }
+    if event.code == "" { return "  ${event.step_id}" }
+    "  ${event.step_id} ${event.code}"
+}
+
+fn comma_list(names: Vec<str>) -> str {
+    let text = ""
+    for name in names {
+        if text != "" { text.push(", ") }
+        text.push(name)
+    }
+    text
+}
+
+fn padded(value: str, width: u64) -> str {
+    let text = value.clone()
+    while text.len() < width {
+        text.push(" ")
+    }
+    text
+}
+
+fn wake_text(wake_ms: u64, now_ms: u64) -> str {
+    if wake_ms == 0 { return "" }
+    if wake_ms <= now_ms { return "now" }
+    "in ${seconds_text(wake_ms - now_ms)}"
+}
+
+fn seconds_text(milliseconds: u64) -> str {
+    let fraction = milliseconds % 1000
+    let zeros = if fraction < 10 { "00" } else if fraction < 100 { "0" } else { "" }
+    "${milliseconds / 1000}.$zeros${fraction}s"
+}

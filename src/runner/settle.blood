@@ -1,0 +1,74 @@
+namespace automate
+
+pub struct Settlement {
+    pub position: u64
+    pub operation: Operation
+    pub reply: ActionReply
+}
+
+struct Subject {
+    action: Action
+    record: StepRecord
+    is_cancel_requested: bool
+}
+
+fn settle_reply(mut db: bsqlite.Database, context: RunContext, move settlement: Settlement)
+    needs { std.sys.Fs, std.sys.Clock, std.sys.Random }
+    fails { bsqlite.Error, Refusal, std.os.Errno } {
+    let jitter = draw_jitter()?
+    db.transaction_immediate { mut tx =>
+        require_token(mut tx, context.lease)?
+        let records = load_steps(mut tx, context.lease.run_id)?
+        let run = find_run(mut tx, context.lease.run_id)?
+        let subject = Subject {
+            action: step_action(context, settlement.position)?,
+            record: records[settlement.position].clone(),
+            is_cancel_requested: run.is_cancel_requested
+        }
+        apply_reply(mut subject, settlement, jitter)?
+        record_outcome(mut tx, context, Settled {
+            record: subject.record.clone(), operation: settlement.operation
+        })?
+    }?
+}
+
+fn draw_jitter() -> u64 needs { std.sys.Random } fails { std.os.Errno } {
+    let bytes = std.sys.Random.bytes(2)?
+    (bytes[0].to_u64() * 256 + bytes[1].to_u64()) % 1001
+}
+
+fn apply_reply(mut subject: Subject, settlement: Settlement, jitter: u64)
+    needs { std.sys.Clock } fails { Refusal } {
+    let reply = checked_reply(subject.action, settlement.reply)
+    let ruling = rule_reply(settlement.operation, reply.verdict, subject.action)
+    match ruling {
+        .Move(event) => move_step(mut subject.record, event, reply.code)?,
+        .Retry => schedule_retry(mut subject.record, reply.code, jitter)?,
+        .Redo => redo_step(mut subject, jitter)?,
+        .Hold => hold_step(mut subject, reply.code)?,
+    }
+    if subject.record.status == .Waiting && subject.record.wake_ms == 0 {
+        keep_waiting(mut subject, reply.handle)
+    }
+    if subject.record.status == .RetryWait && subject.record.wake_ms == 0 {
+        subject.record.wake_ms = now_ms() + retry_delay_ms(subject.record.attempt, jitter)
+    }
+    if subject.record.status == .Succeeded {
+        subject.record.output = encode_values(reply.outputs)
+    }
+}
+
+fn checked_reply(action: Action, reply: ActionReply) -> ActionReply {
+    if reply.verdict == .Succeeded && !accepts_outputs(action, reply.outputs) {
+        return bare_reply(.Unknown, "E_RESULT_INVALID")
+    }
+    ActionReply {
+        verdict: reply.verdict, outputs: reply.outputs.clone(), handle: reply.handle.clone(),
+        code: reply.code.clone()
+    }
+}
+
+fn keep_waiting(mut subject: Subject, handle: str) needs { std.sys.Clock } {
+    if handle != "" { subject.record.handle = handle.clone() }
+    subject.record.wake_ms = now_ms() + subject.action.poll_seconds * 1000
+}
