@@ -42,9 +42,7 @@ fn read_job(handle: str, directory: str, job_sha256: str)
 }
 
 fn check_program(target: EtlTarget) needs { std.sys.Fs } fails { Refusal } {
-    let loaded = try read_bounded_bytes(target.program, MAX_PROGRAM_BYTES)
-    let .Ok(bytes) = move loaded else { fail refusal("E_BINARY_DIGEST", "program") }
-    if hex_digest(bytes.view_of()) != target.program_sha256 {
-        fail refusal("E_BINARY_DIGEST", "program")
-    }
+    let measured: Option<str> = try digest_file(target.program, MAX_PROGRAM_BYTES)
+    let .Some(digest) = measured else { fail refusal("E_BINARY_DIGEST", "program") }
+    if digest != target.program_sha256 { fail refusal("E_BINARY_DIGEST", "program") }
 }
