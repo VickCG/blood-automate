@@ -53,6 +53,8 @@ The same job of 10,000 rows, ten times each way. Both deliver the same five file
 
 The workflow adds about 100 ms and 9.4 KB of state to a delivery.
 
+These times were measured before a later change to how a tool's output is read. Six alternating runs of the builds before and after it, on a busier host, took a median of 1.44 and 1.48 times the engine's own duration; single runs ranged from 1.19 to 1.97, so a difference of that size cannot be told apart there. The one-step and load figures above start no external program.
+
 ## Repeat the measurements
 
 ```sh
