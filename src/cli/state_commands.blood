@@ -7,13 +7,21 @@ const MS_PER_DAY: u64 = 86_400_000
 fn inspect_run(arguments: Vec<str>) -> u8
     needs { std.sys.Fs, std.sys.Stdio, std.sys.Clock }
     fails { bsqlite.Error, Refusal, std.sys.IoError } {
-    let options = parse_options(arguments, ["--state"])?
+    let options = parse_options(arguments, ["--state", "--values", "--text"])?
     let run_id = single_operand(options)?
+    let values = if options.flags.contains("--values") {
+        OutputValues.Shown
+    } else {
+        OutputValues.Hidden
+    }
     let db = open_existing(options)?
     defer bsqlite.Database.close(move db)
 
-    let (text, _) = render_report(mut db, Report { run_id: run_id.clone(), is_new: .None })?
-    finish_with(text, EXIT_OK)
+    let inspection = load_inspection(mut db, run_id, values)?
+    if options.flags.contains("--text") {
+        return finish_with(inspection_text(inspection)?, EXIT_OK)
+    }
+    finish_with(inspection_json(inspection)?, EXIT_OK)
 }
 
 fn cancel_run(arguments: Vec<str>) -> u8

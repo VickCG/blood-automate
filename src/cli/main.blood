@@ -1,7 +1,7 @@
 namespace automate
 
 const PRODUCT_VERSION: str = "0.1.0-dev"
-const USAGE: str = "Usage: blood-automate validate FILE [--actions FILE] | run FILE --state DIR | inspect RUN --state DIR | resume RUN --state DIR | cancel RUN --state DIR | prune --state DIR | serve FILE --state DIR | schedule --state DIR | version | help"
+const USAGE: str = "Usage: blood-automate validate FILE [--actions FILE] | run FILE --state DIR | inspect RUN --state DIR [--text] [--values] | resume RUN --state DIR | cancel RUN --state DIR | prune --state DIR | serve FILE --state DIR | schedule --state DIR | version | help"
 
 @derive(std.Json)
 struct VersionReport {

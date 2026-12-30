@@ -35,7 +35,7 @@ fn read_argument(mut options: Options, argument: str, flag: PendingFlag)
         return ""
     }
     if !flag.allowed.contains(argument) { fail refusal("E_USAGE", argument) }
-    if argument != "--text" { return argument.clone() }
+    if argument != "--text" && argument != "--values" { return argument.clone() }
     store_flag(mut options, argument, SWITCH_VALUE)?
     ""
 }

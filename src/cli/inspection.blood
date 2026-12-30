@@ -1,0 +1,109 @@
+namespace automate
+
+struct Inspection {
+    run: RunRecord
+    records: Vec<StepRecord>
+    events: Vec<Note>
+    values: OutputValues
+    now_ms: u64
+}
+
+fn load_inspection(mut db: bsqlite.Database, run_id: str, values: OutputValues)
+    -> Inspection needs { std.sys.Fs, std.sys.Clock } fails { bsqlite.Error, Refusal } {
+    let run = find_run(mut db, run_id)?
+    let records = load_steps(mut db, run_id)?
+    let events = list_events(mut db, run_id)?
+    Inspection {
+        run: move run, records: move records, events: move events, values: values,
+        now_ms: now_ms()
+    }
+}
+
+fn is_open_step(status: StepStatus) -> bool {
+    match status {
+        .Ready | .Running | .Waiting | .RetryWait | .Reconciling | .NeedsAttention => true,
+        .Pending | .Succeeded | .Skipped | .Failed | .Stopped | .Cancelled => false,
+    }
+}
+
+fn current_step(records: Vec<StepRecord>) -> str {
+    for record in records {
+        if record.status == .NeedsAttention { return record.step_id.clone() }
+    }
+    for record in records {
+        if is_open_step(record.status) { return record.step_id.clone() }
+    }
+    ""
+}
+
+fn hold_reason(records: Vec<StepRecord>) -> str {
+    let current = current_step(records)
+    for record in records {
+        if record.step_id == current { return record.code.clone() }
+    }
+    for record in records {
+        if record.status == .Failed || record.status == .Stopped { return record.code.clone() }
+    }
+    ""
+}
+
+fn permitted_actions(status: str) -> Vec<str> {
+    match status {
+        "running" | "waiting" | "needs_attention" => ["resume", "cancel"],
+        "cancelling" => ["resume"],
+        _ => [],
+    }
+}
+
+fn elapsed_ms(inspection: Inspection) -> u64 {
+    let is_finished = permitted_actions(inspection.run.status).len() == 0
+    let end = if is_finished { inspection.run.updated_ms } else { inspection.now_ms }
+    end - std.num.min(end, inspection.run.created_ms)
+}
+
+fn inspection_json(inspection: Inspection) -> str fails { Refusal } {
+    let run = inspection.run
+    let object = std.json.object()
+    object.push("contract", std.json.Value.from_i64(OUTPUT_CONTRACT.to_i64()))
+    object.push("run_id", json_text(run.run_id))
+    object.push("workflow", json_text(run.workflow_id))
+    object.push("revision", std.json.Value.from_i64(run.revision.to_i64()))
+    object.push("status", json_text(run.status))
+    object.push("cancel_requested", .Bool { value: run.is_cancel_requested })
+    object.push("created_ms", std.json.Value.from_i64(run.created_ms.to_i64()))
+    object.push("updated_ms", std.json.Value.from_i64(run.updated_ms.to_i64()))
+    object.push("elapsed_ms", std.json.Value.from_i64(elapsed_ms(inspection).to_i64()))
+    object.push("next_wake_ms", std.json.Value.from_i64(run.wake_ms.to_i64()))
+    object.push("current_step", json_text(current_step(inspection.records)))
+    object.push("hold_reason", json_text(hold_reason(inspection.records)))
+    object.push("next_actions", names_value(permitted_actions(run.status)))
+    object.push("values_shown", .Bool { value: inspection.values is .Shown })
+    object.push("steps", steps_value(inspection.records, inspection.values)?)
+    object.push("events", events_value(inspection.events))
+    std.json.encode(object.finish())
+}
+
+fn names_value(names: Vec<str>) -> std.json.Value {
+    let items: buf<std.json.Value> = std.buf.new<std.json.Value>()
+    for name in names {
+        items.push(json_text(name))
+    }
+    std.json.Value.List { items: move items }
+}
+
+fn events_value(events: Vec<Note>) -> std.json.Value {
+    let items: buf<std.json.Value> = std.buf.new<std.json.Value>()
+    for event in events {
+        items.push(event_value(event))
+    }
+    std.json.Value.List { items: move items }
+}
+
+fn event_value(event: Note) -> std.json.Value {
+    let object = std.json.object()
+    object.push("at_ms", std.json.Value.from_i64(event.at_ms.to_i64()))
+    object.push("kind", json_text(event.kind))
+    object.push("step", json_text(event.step_id))
+    object.push("code", json_text(event.code))
+    object.finish()
+}

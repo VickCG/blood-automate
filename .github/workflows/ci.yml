@@ -35,6 +35,7 @@ jobs:
       - run: python3 tests/etl_test.py ./blood-automate
       - run: python3 tests/customer_test.py ./blood-automate
       - run: python3 tests/serve_test.py ./blood-automate
+      - run: python3 tests/inspect_test.py ./blood-automate
       - run: command -v strace || (sudo apt-get update && sudo apt-get install -y strace)
       - run: python3 tests/fault_test.py ./blood-automate
       - name: Fetch the supported Blood ETL build

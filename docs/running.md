@@ -2,7 +2,7 @@
 
 ```sh
 blood-automate run workflow.yaml --state state --actions actions.yaml --input input.json --key 2026-12-30
-blood-automate inspect RUN --state state
+blood-automate inspect RUN --state state [--text] [--values]
 blood-automate resume RUN --state state --actions actions.yaml
 blood-automate cancel RUN --state state
 blood-automate prune --state state --keep-days 30
@@ -30,6 +30,24 @@ Every command prints one line of JSON on standard output.
 | 3 | A step needs an operator |
 
 `inspect` and `cancel` exit 0 whatever the run's status is.
+
+## Looking at a run
+
+`inspect` adds to the fields above:
+
+| Field | Meaning |
+| --- | --- |
+| `created_ms`, `updated_ms`, `elapsed_ms` | Wall clock times. `elapsed_ms` stops growing when the run is finished |
+| `next_wake_ms` | When the next retry or poll is due, 0 when none is |
+| `current_step` | The step that needs attention, or else the first step in progress |
+| `hold_reason` | The code of that step, or of the first failed or stopped step |
+| `next_actions` | Which of `resume` and `cancel` make sense now. Empty when the run is finished |
+| `events` | The recorded history, at most 1000 entries |
+| `values_shown` | Whether step outputs are included |
+
+`inspect` replaces every output value with `[redacted]`, so its result can be pasted into a ticket. `--values` includes them. It never prints the run input, external job handles or process identities. `run`, `resume` and `cancel` always report the values. Step ids, field names and codes are never hidden: keep customer data out of them.
+
+`--text` prints the same information as a summary, a step table and a timeline for people. It is the only command whose standard output is not one line of JSON; do not parse it.
 
 | Step status | Meaning |
 | --- | --- |

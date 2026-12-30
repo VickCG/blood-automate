@@ -24,6 +24,20 @@ fn append_event(mut db: bsqlite.Database, run_id: str, entry: Note)
     ])?
 }
 
+fn list_events(mut db: bsqlite.Database, run_id: str)
+    -> Vec<Note> needs { std.sys.Fs } fails { bsqlite.Error, Refusal } {
+    let sql = "SELECT kind, step_id, code, at_ms FROM events WHERE run_id = ?1 ORDER BY sequence"
+    let rows = select_rows(mut db, sql, [text_value(run_id)])?
+    let events: Vec<Note> = Vec.new()
+    for row in 0..rows.len() {
+        events.push(Note {
+            kind: text_at(rows, row, 0)?, step_id: text_at(rows, row, 1)?,
+            code: text_at(rows, row, 2)?, at_ms: number_at(rows, row, 3)?
+        })
+    }
+    move events
+}
+
 pub struct Attempt {
     pub run_id: str
     pub position: u64

@@ -30,6 +30,7 @@ python3 tests/recovery_test.py ./blood-automate
 python3 tests/etl_test.py ./blood-automate
 python3 tests/customer_test.py ./blood-automate
 python3 tests/serve_test.py ./blood-automate
+python3 tests/inspect_test.py ./blood-automate
 python3 tests/fault_test.py ./blood-automate
 python3 tests/delivery_real_test.py ./blood-automate /path/to/blood-etl
 ~~~

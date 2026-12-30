@@ -83,7 +83,8 @@ class Scenario(unittest.TestCase):
                       self.home / "actions.yaml", *extra, cwd=self.home, timeout=90)
 
     def inspect(self, run_id):
-        return report(invoke("inspect", run_id, "--state", self.state, cwd=self.home))
+        return report(invoke("inspect", run_id, "--state", self.state, "--values",
+                             cwd=self.home))
 
     def lines(self, name):
         path = self.home / name

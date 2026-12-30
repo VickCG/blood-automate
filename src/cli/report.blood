@@ -1,5 +1,11 @@
 namespace automate
 
+@derive(Copy)
+enum OutputValues {
+    Shown,
+    Hidden,
+}
+
 struct Report {
     run_id: str
     is_new: Option<bool>
@@ -19,19 +25,21 @@ fn render_report(mut db: bsqlite.Database, report: Report)
     if report.is_new is .Some(is_new) {
         object.push("created", .Bool { value: is_new })
     }
-    object.push("steps", steps_value(records)?)
+    object.push("steps", steps_value(records, .Shown)?)
     (std.json.encode(object.finish()), status_exit(run.status))
 }
 
-fn steps_value(records: Vec<StepRecord>) -> std.json.Value fails { Refusal } {
+fn steps_value(records: Vec<StepRecord>, values: OutputValues)
+    -> std.json.Value fails { Refusal } {
     let items: buf<std.json.Value> = std.buf.new<std.json.Value>()
     for record in records {
-        items.push(step_value(record)?)
+        items.push(step_value(record, values)?)
     }
     std.json.Value.List { items: move items }
 }
 
-fn step_value(record: StepRecord) -> std.json.Value fails { Refusal } {
+fn step_value(record: StepRecord, values: OutputValues)
+    -> std.json.Value fails { Refusal } {
     let outputs = decode_output(record)?
     let ordered = [name.clone() for name in outputs.keys_view()]
     ordered.sort()
@@ -40,9 +48,22 @@ fn step_value(record: StepRecord) -> std.json.Value fails { Refusal } {
     object.push("status", json_text(step_status_name(record.status)))
     object.push("attempt", std.json.Value.from_i64(record.attempt.to_i64()))
     object.push("code", json_text(record.code))
-    object.push("output", object_from(outputs, ordered))
+    object.push("output", match values {
+        .Shown => object_from(outputs, ordered),
+        .Hidden => redacted_value(ordered),
+    })
     object.finish()
 }
+
+fn redacted_value(names: Vec<str>) -> std.json.Value {
+    let object = std.json.object()
+    for name in names {
+        object.push(name, json_text(REDACTED))
+    }
+    object.finish()
+}
+
+const REDACTED: str = "[redacted]"
 
 fn status_exit(status: str) -> u8 {
     match status {
