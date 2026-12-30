@@ -56,9 +56,11 @@ class RealCustomerScenario(CustomerScenario):
 
     def ask(self, action, **inputs):
         """Send one request straight to the application, outside any workflow."""
+        return self.ask_as(f"direct.{len(self.customer()['calls'])}", action, inputs)
+
+    def ask_as(self, request_key, action, inputs):
         request = {"protocol": 1, "operation": "perform", "action": action,
-                   "request_key": f"direct.{len(self.customer()['calls'])}", "handle": "",
-                   "attempt": 1, "input": inputs}
+                   "request_key": request_key, "handle": "", "attempt": 1, "input": inputs}
         answered = subprocess.run([sys.executable, str(FAKE_CUSTOMER), str(self.home)],
                                   input=json.dumps(request), capture_output=True, text=True,
                                   env={}, timeout=60, check=True)

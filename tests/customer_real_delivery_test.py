@@ -199,6 +199,21 @@ class RefusalTest(RealCustomerScenario):
         self.assertEqual(("failed", "E_DELIVERY_CONTRACT"), (direct["status"], direct["code"]))
         self.assertEqual((0, 0, FIRST_REVISION, 0), self.effects())
 
+    def test_a_request_key_is_bound_to_its_first_input(self):
+        self.source("p1", rows=5)
+        self.finish(self.run_period("p1"), "succeeded")
+        digest = sha256((self.delivery_of() / "manifest.json").read_bytes())
+        first = dict(delivery="job-1", digest=digest, expected_revision=FIRST_REVISION)
+        answered = self.ask_as("direct.bound", "customer.import", first)
+        recorded = self.effects()
+        self.assertEqual(answered, self.ask_as("direct.bound", "customer.import", first))
+        changed = self.ask_as("direct.bound", "customer.import",
+                              dict(first, expected_revision=FIRST_REVISION + 1))
+        self.assertEqual(("failed", "E_REQUEST_CONFLICT"),
+                         (changed["status"], changed.get("code")), answered)
+        self.assertEqual(recorded, self.effects())
+        self.assertEqual((1, FIRST_REVISION + 1), (recorded[1], recorded[2]))
+
     def test_an_unregistered_engine_is_refused_before_processing(self):
         other = self.home / "other-engine"
         shutil.copy(ENGINE, other)
