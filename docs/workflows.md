@@ -14,7 +14,7 @@ blood-automate validate examples/route_quality/workflow.yaml
 | --- | --- |
 | `version` | The integer `1` |
 | `id` | A name: letters, digits, `_`, `-`, `.`, `:`, at most 64 bytes, starting with a letter or digit |
-| `trigger.type` | `manual` |
+| `trigger.type` | `manual` or `interval`, described in [scheduling](scheduling.md) |
 | `steps` | 1 to 128 steps and at most 512 dependency edges |
 
 Each step:
@@ -61,6 +61,7 @@ A refused file exits 2 and prints `{"contract":1,"code":"E_…","subject":"…"}
 | `E_PLAN_TYPE` | A value of the wrong type |
 | `E_PLAN_MISSING`, `E_PLAN_UNKNOWN_FIELD` | A required field is absent, or an unknown one is present |
 | `E_PLAN_VERSION`, `E_PLAN_TRIGGER`, `E_PLAN_NAME` | Unsupported version or trigger, or an invalid name |
+| `E_PLAN_TIMEZONE` | A timezone other than `UTC` |
 | `E_PLAN_LIMIT` | A count or budget outside its range |
 | `E_PLAN_DUPLICATE` | A repeated step id or dependency |
 | `E_PLAN_ACTION` | An action that is not registered |

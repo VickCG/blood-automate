@@ -1,0 +1,50 @@
+namespace automate
+
+const IDLE_PAUSE_NS: u64 = 500_000_000
+const BUSY_PAUSE_NS: u64 = 100_000_000
+
+@derive(Copy)
+pub struct Served {
+    pub dispatched: u64
+    pub occurrences: u64
+    pub aborted: u64
+}
+
+fn serve_runs(mut db: bsqlite.Database, mut session: Session)
+    -> Served
+    needs {
+        std.sys.Fs, std.sys.Clock, std.sys.Process, std.sys.Random, std.sys.Signals, PlanSource
+    }
+    fails { bsqlite.Error, Refusal, std.os.Errno, std.sys.IoError } {
+    let watcher = std.sys.Signals.open([.Term, .Int])?
+    defer std.sys.Signals.close(move watcher)?
+    let pool: Vec<PoolWorker> = Vec.new()
+    defer pool.drain_with(|move worker: PoolWorker| abort_worker(move worker))
+
+    while true {
+        serve_once(mut db, mut session, mut pool)?
+        let pause = if pool.len() == 0 { IDLE_PAUSE_NS } else { BUSY_PAUSE_NS }
+        if std.sys.Signals.wait(watcher, .Some(pause))? is .Some(_) { break }
+    }
+    let give_up = monotonic_ms() + session.settings.drain_ms
+    while pool.len() > 0 && monotonic_ms() < give_up {
+        record_finished(mut session, reap_workers(mut pool))
+        if std.sys.Signals.wait(watcher, .Some(BUSY_PAUSE_NS))? is .Some(_) { break }
+    }
+    Served {
+        dispatched: session.dispatched, occurrences: session.occurrences, aborted: pool.len()
+    }
+}
+
+fn serve_once(mut db: bsqlite.Database, mut session: Session, mut pool: Vec<PoolWorker>)
+    needs { std.sys.Fs, std.sys.Clock, std.sys.Process, std.sys.Random, PlanSource }
+    fails { bsqlite.Error, Refusal, std.os.Errno } {
+    for position in 0..session.entries.len() {
+        let ticked = tick_workflow(mut db, session.entries[position], now_ms())?
+        session.entries[position].next_ms = ticked.next_ms
+        session.occurrences += ticked.recorded
+    }
+    record_finished(mut session, reap_workers(mut pool))
+    forget_rested(mut session)
+    if pool.len() < session.settings.workers { offer_run(mut db, mut session, mut pool)? }
+}

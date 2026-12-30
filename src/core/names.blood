@@ -23,3 +23,5 @@ test "names allow dots and refuse separators at the start" {
     assert !is_valid_name("") && !is_valid_name(".hidden") && !is_valid_name("a b")
     assert !is_valid_name("a/b") && !is_valid_name("café")
 }
+
+const SCHEDULE_KEY_PREFIX: str = "schedule:"

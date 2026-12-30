@@ -16,6 +16,7 @@ struct Target {
     run_id: str
     pace: Pace
     is_resuming: bool
+    scope: str
 }
 
 fn read_pace(options: Options) -> Pace fails { Refusal } {
@@ -54,7 +55,7 @@ fn drive_target(mut db: bsqlite.Database, move plan: Plan, target: Target)
     let Plan { workflow, catalog, source: _ } = move plan
     let context = RunContext {
         workflow: move workflow, catalog: move catalog, lease: move lease,
-        run_input: move run_input
+        run_input: move run_input, scope: target.scope.clone()
     }
     if target.is_resuming { reopen_blocked(mut db, context)? }
     let _ = drive_run(mut db, context, target.pace.wait_ms)?

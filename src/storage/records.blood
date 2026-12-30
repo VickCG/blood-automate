@@ -93,3 +93,14 @@ fn count_unfinished(mut db: bsqlite.Database)
     let sql = "SELECT count(*) FROM runs WHERE status IN ('running', 'waiting', 'cancelling', 'needs_attention')"
     read_number(mut db, sql)?
 }
+
+fn list_due_runs(mut db: bsqlite.Database, now_ms: u64)
+    -> Vec<RunRecord> needs { std.sys.Fs } fails { bsqlite.Error, Refusal } {
+    let sql = "SELECT $RUN_COLUMNS FROM runs WHERE status IN ('running', 'waiting', 'cancelling') AND (wake_ms <= ?1 OR run_id IN (SELECT run_id FROM steps WHERE status IN ('ready', 'running'))) ORDER BY updated_ms, created_ms"
+    let rows = select_rows(mut db, sql, [int_value(now_ms)])?
+    let runs: Vec<RunRecord> = Vec.new()
+    for row in 0..rows.len() {
+        runs.push(run_from(rows, row)?)
+    }
+    move runs
+}

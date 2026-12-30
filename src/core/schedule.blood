@@ -1,0 +1,71 @@
+namespace automate
+
+const MS_PER_SCHEDULE_SECOND: u64 = 1000
+
+@derive(Copy, std.Eq)
+pub struct Schedule {
+    pub every_seconds: u64
+    pub offset_seconds: u64
+    pub max_lateness_seconds: u64
+}
+
+@derive(Copy, std.Eq)
+pub struct Tick {
+    pub missed_from_ms: u64
+    pub missed: u64
+    pub latest_ms: u64
+    pub is_starting: bool
+    pub next_ms: u64
+}
+
+fn first_instant_after(schedule: Schedule, clock_ms: u64) -> u64 {
+    let every = schedule.every_seconds * MS_PER_SCHEDULE_SECOND
+    let offset = schedule.offset_seconds * MS_PER_SCHEDULE_SECOND
+    if clock_ms < offset { return offset }
+    offset + ((clock_ms - offset) / every + 1) * every
+}
+
+fn due_tick(schedule: Schedule, next_ms: u64, clock_ms: u64) -> Option<Tick> {
+    if clock_ms < next_ms { return .None }
+    let every = schedule.every_seconds * MS_PER_SCHEDULE_SECOND
+    let passed = (clock_ms - next_ms) / every
+    let latest = next_ms + passed * every
+    let is_starting = clock_ms - latest <= schedule.max_lateness_seconds * MS_PER_SCHEDULE_SECOND
+    let missed = if is_starting { passed } else { passed + 1 }
+    .Some(Tick {
+        missed_from_ms: next_ms, missed: missed, latest_ms: latest, is_starting: is_starting,
+        next_ms: latest + every
+    })
+}
+
+priv fn minutely() -> Schedule {
+    Schedule { every_seconds: 60, offset_seconds: 10, max_lateness_seconds: 30 }
+}
+
+test "instants stay on the grid that starts at the offset" {
+    assert first_instant_after(minutely(), 0) == 10_000
+    assert first_instant_after(minutely(), 10_000) == 70_000
+    assert first_instant_after(minutely(), 69_999) == 70_000
+}
+
+priv fn ticked(next_ms: u64, clock_ms: u64) -> Tick {
+    due_tick(minutely(), next_ms, clock_ms) ?? Tick {
+        missed_from_ms: 0, missed: 0, latest_ms: 0, is_starting: false, next_ms: 0
+    }
+}
+
+test "one run starts for the latest instant and the earlier ones are missed" {
+    let on_time = ticked(70_000, 70_500)
+    assert on_time.is_starting && on_time.missed == 0 && on_time.next_ms == 130_000
+    let late = ticked(70_000, 3_610_500)
+    assert late.is_starting && late.missed == 59 && late.latest_ms == 3_610_000
+}
+
+test "an instant later than the allowed lateness is only recorded" {
+    let stale = ticked(70_000, 101_000)
+    assert !stale.is_starting && stale.missed == 1 && stale.next_ms == 130_000
+}
+
+test "a clock that moves backwards makes nothing due" {
+    assert due_tick(minutely(), 130_000, 75_000) is .None
+}

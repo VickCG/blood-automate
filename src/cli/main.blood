@@ -1,7 +1,7 @@
 namespace automate
 
 const PRODUCT_VERSION: str = "0.1.0-dev"
-const USAGE: str = "Usage: blood-automate validate FILE [--actions FILE] | run FILE --state DIR | inspect RUN --state DIR | resume RUN --state DIR | cancel RUN --state DIR | prune --state DIR | version | help"
+const USAGE: str = "Usage: blood-automate validate FILE [--actions FILE] | run FILE --state DIR | inspect RUN --state DIR | resume RUN --state DIR | cancel RUN --state DIR | prune --state DIR | serve FILE --state DIR | schedule --state DIR | version | help"
 
 @derive(std.Json)
 struct VersionReport {
@@ -23,7 +23,8 @@ fn show_help() -> u8 needs { std.sys.Stdio } {
 
 pub fn main() -> u8
     needs {
-        std.sys.Fs, std.sys.Stdio, std.sys.Env, std.sys.Process, std.sys.Clock, std.sys.Random
+        std.sys.Fs, std.sys.Stdio, std.sys.Env, std.sys.Process, std.sys.Clock, std.sys.Random,
+        std.sys.Signals
     } {
     let arguments = std.os.args()
     if arguments.len() == 1 && arguments[0] == "version" {
@@ -31,7 +32,9 @@ pub fn main() -> u8
     }
     if arguments.len() == 1 && arguments[0] == "help" { return show_help() }
     if arguments.len() == 0 { return report_usage() }
-    provide { ActionGateway.Registered, ProcessSignals } { run_command(arguments) }
+    provide { ActionGateway.Registered, ProcessSignals, PlanSource.Compiled } {
+        run_command(arguments)
+    }
 }
 
 test "the version report keeps its contract fields" {

@@ -1,0 +1,52 @@
+namespace automate
+
+fn show_schedule(arguments: Vec<str>) -> u8
+    needs { std.sys.Fs, std.sys.Stdio, std.sys.Clock }
+    fails { bsqlite.Error, Refusal, std.sys.IoError } {
+    let options = parse_options(arguments, ["--state"])?
+    if options.operands.len() != 0 { fail refusal("E_USAGE", "operand") }
+    let db = open_existing(options)?
+    defer bsqlite.Database.close(move db)
+
+    let object = std.json.object()
+    object.push("contract", std.json.Value.from_i64(OUTPUT_CONTRACT.to_i64()))
+    object.push("triggers", triggers_value(list_triggers(mut db)?))
+    object.push("occurrences", occurrences_value(list_occurrences(mut db)?))
+    finish_with(std.json.encode(object.finish()), EXIT_OK)
+}
+
+fn triggers_value(triggers: Vec<TriggerRecord>) -> std.json.Value {
+    let items: buf<std.json.Value> = std.buf.new<std.json.Value>()
+    for trigger in triggers {
+        items.push(trigger_value(trigger))
+    }
+    std.json.Value.List { items: move items }
+}
+
+fn trigger_value(trigger: TriggerRecord) -> std.json.Value {
+    let object = std.json.object()
+    object.push("workflow", json_text(trigger.workflow_id))
+    object.push("schedule", json_text(trigger.spec))
+    object.push("next_ms", std.json.Value.from_i64(trigger.next_ms.to_i64()))
+    object.finish()
+}
+
+fn occurrences_value(occurrences: Vec<Occurrence>) -> std.json.Value {
+    let items: buf<std.json.Value> = std.buf.new<std.json.Value>()
+    for occurrence in occurrences {
+        items.push(occurrence_value(occurrence))
+    }
+    std.json.Value.List { items: move items }
+}
+
+fn occurrence_value(occurrence: Occurrence) -> std.json.Value {
+    let object = std.json.object()
+    object.push("workflow", json_text(occurrence.workflow_id))
+    object.push("scheduled_ms", std.json.Value.from_i64(occurrence.scheduled_ms.to_i64()))
+    object.push("timezone", json_text("UTC"))
+    object.push("disposition", json_text(occurrence.disposition))
+    object.push("run_id", json_text(occurrence.run_id))
+    object.push("revision", std.json.Value.from_i64(occurrence.revision.to_i64()))
+    object.push("missed", std.json.Value.from_i64(occurrence.missed.to_i64()))
+    object.finish()
+}

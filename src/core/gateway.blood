@@ -87,3 +87,7 @@ test "codes from outside are limited to the stable form" {
     assert !is_safe_code("") && !is_safe_code("E_") && !is_safe_code("e_io")
     assert !is_safe_code("E_token=abc")
 }
+
+pub service PlanSource {
+    fn compile(source: str, catalog: Map<str, Action>) -> Option<Workflow>;
+}

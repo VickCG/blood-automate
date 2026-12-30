@@ -10,6 +10,9 @@ fn start_run(arguments: Vec<str>) -> u8
         "--state", "--actions", "--input", "--key", "--wait-seconds", "--lease-seconds"
     ])?
     let pace = read_pace(options)?
+    if flag_or(options, "--key", "").starts_with(SCHEDULE_KEY_PREFIX) {
+        fail refusal("E_USAGE", "--key")
+    }
     let plan = load_plan(options)?
     let run_input = load_run_input(options)?
     check_run_input(plan.workflow, plan.catalog, run_input)?
@@ -22,7 +25,9 @@ fn start_run(arguments: Vec<str>) -> u8
         source: plan.source.clone(), input: canonical_values(run_input),
         request_key: flag_or(options, "--key", fresh_id)
     }, fresh_id)?
-    let target = Target { run_id: submitted.run_id.clone(), pace: pace, is_resuming: false }
+    let target = Target {
+        run_id: submitted.run_id.clone(), pace: pace, is_resuming: false, scope: ""
+    }
     drive_unless_busy(mut db, move plan, target)?
     print_report(mut db, Report {
         run_id: submitted.run_id.clone(), is_new: .Some(submitted.is_new)
@@ -59,10 +64,8 @@ fn resume_run(arguments: Vec<str>) -> u8
     let db = open_existing(options)?
     defer bsqlite.Database.close(move db)
 
-    let run = find_run(mut db, run_id)?
-    let definition = load_definition(mut db, run)?
-    let plan = compile_plan(definition.source, move catalog)?
-    let target = Target { run_id: run_id.clone(), pace: pace, is_resuming: true }
+    let plan = load_stored_plan(mut db, run_id, move catalog)?
+    let target = Target { run_id: run_id.clone(), pace: pace, is_resuming: true, scope: "" }
     drive_target(mut db, move plan, target)?
     print_report(mut db, Report { run_id: run_id.clone(), is_new: .None })?
 }

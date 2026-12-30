@@ -10,6 +10,7 @@ pub struct Workflow {
 @derive(Copy)
 pub enum Trigger {
     Manual,
+    Interval(Schedule),
 }
 
 pub struct Step {

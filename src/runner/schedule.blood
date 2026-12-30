@@ -1,0 +1,131 @@
+namespace automate
+
+const NEVER_DUE_MS: u64 = 9_223_372_036_854_775_807
+
+pub struct ScheduledWorkflow {
+    pub workflow: Workflow
+    pub catalog: Map<str, Action>
+    pub source: str
+    pub input: str
+    pub actions_path: str
+    pub next_ms: u64
+}
+
+@derive(Copy)
+pub struct Moment {
+    pub schedule: Schedule
+    pub now_ms: u64
+}
+
+@derive(Copy)
+pub struct Ticked {
+    pub recorded: u64
+    pub next_ms: u64
+}
+
+fn tick_workflow(mut db: bsqlite.Database, entry: ScheduledWorkflow, now: u64)
+    -> Ticked
+    needs { std.sys.Fs, std.sys.Clock, std.sys.Random }
+    fails { bsqlite.Error, Refusal, std.os.Errno } {
+    let .Interval(schedule) = entry.workflow.trigger else {
+        return Ticked { recorded: 0, next_ms: NEVER_DUE_MS }
+    }
+    if now < entry.next_ms { return Ticked { recorded: 0, next_ms: entry.next_ms } }
+    let moment = Moment { schedule: schedule, now_ms: now }
+    db.transaction_immediate { mut tx => advance_trigger(mut tx, entry, moment)? }?
+}
+
+fn advance_trigger(mut db: bsqlite.Database, entry: ScheduledWorkflow, moment: Moment)
+    -> Ticked
+    needs { std.sys.Fs, std.sys.Clock, std.sys.Random }
+    fails { bsqlite.Error, Refusal, std.os.Errno } {
+    let spec = describe_schedule(moment.schedule)
+    let next = stored_instant(mut db, entry.workflow.id, spec)?
+    if next == 0 {
+        let first = first_instant_after(moment.schedule, moment.now_ms)
+        save_trigger(mut db, TriggerRecord {
+            workflow_id: entry.workflow.id.clone(), spec: move spec, next_ms: first
+        })?
+        return Ticked { recorded: 0, next_ms: first }
+    }
+    let .Some(tick) = due_tick(moment.schedule, next, moment.now_ms) else {
+        return Ticked { recorded: 0, next_ms: next }
+    }
+    save_trigger(mut db, TriggerRecord {
+        workflow_id: entry.workflow.id.clone(), spec: move spec, next_ms: tick.next_ms
+    })?
+    Ticked { recorded: apply_tick(mut db, entry, tick)?, next_ms: tick.next_ms }
+}
+
+fn describe_schedule(schedule: Schedule) -> str {
+    "${schedule.every_seconds}:${schedule.offset_seconds}:${schedule.max_lateness_seconds}"
+}
+
+fn stored_instant(mut db: bsqlite.Database, workflow_id: str, spec: str)
+    -> u64 needs { std.sys.Fs } fails { bsqlite.Error, Refusal } {
+    let found = find_trigger(mut db, workflow_id)?
+    let .Some(trigger) = move found else { return 0 }
+    if trigger.spec != spec { return 0 }
+    trigger.next_ms
+}
+
+fn apply_tick(mut db: bsqlite.Database, entry: ScheduledWorkflow, tick: Tick)
+    -> u64
+    needs { std.sys.Fs, std.sys.Clock, std.sys.Random }
+    fails { bsqlite.Error, Refusal, std.os.Errno } {
+    let recorded: u64 = 0
+    if tick.missed > 0 && !has_occurrence(mut db, entry.workflow.id, tick.missed_from_ms)? {
+        record_occurrence(mut db, Occurrence {
+            workflow_id: entry.workflow.id.clone(), scheduled_ms: tick.missed_from_ms,
+            disposition: "missed", run_id: "", revision: 0, missed: tick.missed
+        }, now_ms())?
+        recorded += 1
+    }
+    if tick.is_starting && !has_occurrence(mut db, entry.workflow.id, tick.latest_ms)? {
+        start_occurrence(mut db, entry, tick.latest_ms)?
+        recorded += 1
+    }
+    recorded
+}
+
+fn refused_disposition(mut db: bsqlite.Database, workflow_id: str)
+    -> str needs { std.sys.Fs } fails { bsqlite.Error, Refusal } {
+    if count_workflow_runs(mut db, workflow_id)? > 0 { return "skipped_overlap" }
+    if count_unfinished(mut db)? >= MAX_UNFINISHED_RUNS { return "refused" }
+    ""
+}
+
+fn start_occurrence(mut db: bsqlite.Database, entry: ScheduledWorkflow, scheduled_ms: u64)
+    needs { std.sys.Fs, std.sys.Clock, std.sys.Random }
+    fails { bsqlite.Error, Refusal, std.os.Errno } {
+    let refused = refused_disposition(mut db, entry.workflow.id)?
+    let run_id = if refused == "" { random_identifier()? } else { "" }
+    let revision = if run_id == "" { 0 } else {
+        create_scheduled_run(mut db, entry, Due {
+            run_id: run_id.clone(), scheduled_ms: scheduled_ms
+        })?
+    }
+    let disposition = if refused == "" { "started" } else { refused }
+    record_occurrence(mut db, Occurrence {
+        workflow_id: entry.workflow.id.clone(), scheduled_ms: scheduled_ms,
+        disposition: move disposition, run_id: move run_id, revision: revision, missed: 0
+    }, now_ms())?
+}
+
+struct Due {
+    run_id: str
+    scheduled_ms: u64
+}
+
+fn create_scheduled_run(mut db: bsqlite.Database, entry: ScheduledWorkflow, due: Due)
+    -> u64 needs { std.sys.Fs, std.sys.Clock } fails { bsqlite.Error, Refusal } {
+    let _ = create_run(mut db, Submission {
+        workflow: entry.workflow.clone(), signature: signature_of(entry.workflow, entry.catalog),
+        source: entry.source.clone(), input: entry.input.clone(),
+        request_key: "$SCHEDULE_KEY_PREFIX${due.scheduled_ms}"
+    }, due.run_id)?
+    append_event(mut db, due.run_id, Note {
+        kind: "scheduled", step_id: "", code: "UTC", at_ms: now_ms()
+    })?
+    find_run(mut db, due.run_id)?.revision
+}

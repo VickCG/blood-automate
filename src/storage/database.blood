@@ -63,10 +63,14 @@ fn refuse_foreign_tables(mut db: bsqlite.Database)
 fn migrate_state(mut db: bsqlite.Database)
     needs { std.sys.Fs } fails { bsqlite.Error, Refusal } {
     db.transaction_immediate { mut tx =>
-        if read_number(mut tx, "PRAGMA user_version")? == 0 {
+        let version = read_number(mut tx, "PRAGMA user_version")?
+        if version == 0 {
             apply_statements(mut tx, run_tables())?
             apply_statements(mut tx, step_tables())?
-            let _ = tx.exec("PRAGMA user_version=1")?
+        }
+        if version < SCHEMA_VERSION {
+            apply_statements(mut tx, schedule_tables())?
+            let _ = tx.exec("PRAGMA user_version=2")?
         }
     }?
 }
@@ -115,5 +119,32 @@ test "state opens again with what it committed" {
         assert reopen_and_query(directory)? == 0
         keep_one_run(directory)?
         assert reopen_and_query(directory)? == 101
+    }
+}
+
+priv fn return_to_first_version(directory: str)
+    needs { std.sys.Fs, std.sys.Clock } fails { bsqlite.Error, std.sys.IoError, Refusal } {
+    let db = open_state(directory)?
+    errdefer bsqlite.Database.close(move db)
+    apply_statements(mut db, [
+        "DROP TABLE triggers", "DROP TABLE occurrences", "DROP INDEX steps_status",
+        "PRAGMA user_version=1"
+    ])?
+    bsqlite.Database.close(move db)
+}
+
+test "a first version state gains the schedule tables and keeps its runs" {
+    provide { std.sys.Host } {
+        let scratch = std.r#test.TempDir.new()?
+        defer std.r#test.TempDir.close(move scratch)?
+        let directory = scratch.join("state")?
+        keep_one_run(directory)?
+        return_to_first_version(directory)?
+        assert reopen_and_query(directory)? == 101
+
+        let db = open_state(directory)?
+        defer bsqlite.Database.close(move db)
+        assert read_number(mut db, "PRAGMA user_version")? == 2
+        assert read_number(mut db, "SELECT count(*) FROM occurrences")? == 0
     }
 }

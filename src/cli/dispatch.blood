@@ -3,7 +3,7 @@ namespace automate
 fn run_command(arguments: Vec<str>) -> u8
     needs {
         std.sys.Fs, std.sys.Stdio, std.sys.Process, std.sys.Clock, std.sys.Random,
-        ProcessSignals, ActionGateway
+        std.sys.Signals, ProcessSignals, ActionGateway, PlanSource
     } {
     try {
         dispatch_command(arguments)?
@@ -19,7 +19,7 @@ fn run_command(arguments: Vec<str>) -> u8
 fn dispatch_command(arguments: Vec<str>) -> u8
     needs {
         std.sys.Fs, std.sys.Stdio, std.sys.Process, std.sys.Clock, std.sys.Random,
-        ProcessSignals, ActionGateway
+        std.sys.Signals, ProcessSignals, ActionGateway, PlanSource
     }
     fails { bsqlite.Error, Refusal, std.os.Errno, std.sys.IoError, std.Malformed } {
     match arguments[0] {
@@ -29,6 +29,9 @@ fn dispatch_command(arguments: Vec<str>) -> u8
         "inspect" => inspect_run(arguments)?,
         "cancel" => cancel_run(arguments)?,
         "prune" => prune_runs(arguments)?,
+        "serve" => serve_command(arguments)?,
+        "work" => work_on_run(arguments)?,
+        "schedule" => show_schedule(arguments)?,
         _ => report_usage(),
     }
 }

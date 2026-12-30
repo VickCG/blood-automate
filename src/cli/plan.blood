@@ -6,9 +6,13 @@ pub struct Plan {
     pub source: str
 }
 
-fn load_catalog(options: Options) -> Map<str, Action> needs { std.sys.Fs } fails { Refusal } {
-    let .Some(path) = options.flags.lookup("--actions") else { return builtin_catalog() }
+fn read_catalog(path: str) -> Map<str, Action> needs { std.sys.Fs } fails { Refusal } {
+    if path == "" { return builtin_catalog() }
     parse_catalog(read_bounded_text(path, MAX_PLAN_BYTES)?)?
+}
+
+fn load_catalog(options: Options) -> Map<str, Action> needs { std.sys.Fs } fails { Refusal } {
+    read_catalog(flag_or(options, "--actions", ""))?
 }
 
 fn compile_plan(source: str, move catalog: Map<str, Action>) -> Plan fails { Refusal } {
@@ -21,7 +25,18 @@ fn load_plan(options: Options) -> Plan needs { std.sys.Fs } fails { Refusal } {
     compile_plan(source, load_catalog(options)?)?
 }
 
-fn load_run_input(options: Options) -> Map<str, Scalar> needs { std.sys.Fs } fails { Refusal } {
-    let .Some(path) = options.flags.lookup("--input") else { return Map.new() }
+fn read_input(path: str) -> Map<str, Scalar> needs { std.sys.Fs } fails { Refusal } {
+    if path == "" { return Map.new() }
     decode_values(read_bounded_text(path, MAX_RESULT_BYTES)?)?
+}
+
+fn load_run_input(options: Options) -> Map<str, Scalar> needs { std.sys.Fs } fails { Refusal } {
+    read_input(flag_or(options, "--input", ""))?
+}
+
+fn load_stored_plan(mut db: bsqlite.Database, run_id: str, move catalog: Map<str, Action>)
+    -> Plan needs { std.sys.Fs } fails { bsqlite.Error, Refusal } {
+    let run = find_run(mut db, run_id)?
+    let definition = load_definition(mut db, run)?
+    compile_plan(definition.source, move catalog)?
 }

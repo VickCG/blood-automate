@@ -16,6 +16,7 @@ fn pick_due(records: Vec<StepRecord>, context: RunContext, is_cancel_requested: 
     -> Option<u64> needs { std.sys.Clock } {
     let now = now_ms()
     for position in context.workflow.order {
+        if !is_in_scope(context, position) { continue }
         if is_due(records[position], now, is_cancel_requested) { return .Some(position) }
     }
     .None
@@ -73,7 +74,7 @@ fn drive_run(mut db: bsqlite.Database, context: RunContext, wait_ms: u64)
             continue
         }
         let wake = earliest_wake(records)
-        if wake == 0 || wake > until { return status }
+        if context.scope != "" || wake == 0 || wake > until { return status }
         pause_until(mut db, context, wake)?
     }
     .NeedsAttention

@@ -10,7 +10,7 @@ blood-automate prune --state state --keep-days 30
 
 `--input` is a JSON object with one scalar for every `from: run` reference. `--key` names the request: the same key with the same workflow file and input returns the same run and dispatches nothing twice; a different workflow file or input under the same key is refused. Without `--key` every call starts a new run.
 
-A run advances only while `run` or `resume` is executing. Both wait up to `--wait-seconds` (default 30) for retries and polls that are due later, then return with the run still `running` or `waiting`. Call `resume` again, for example from a system timer. `--lease-seconds` (default 30) is how long a silent owner is trusted.
+A run advances only while `run`, `resume` or [`serve`](scheduling.md) is executing. `run` and `resume` wait up to `--wait-seconds` (default 30) for retries and polls that are due later, then return with the run still `running` or `waiting`. Call `resume` again, or keep `serve` running. `--lease-seconds` (default 30) is how long a silent owner is trusted.
 
 ## Output
 
@@ -83,8 +83,10 @@ The state directory holds `state.db` and its WAL files; see [the storage decisio
 | `E_STATE_BUSY`, `E_STATE_FULL`, `E_STATE_IO`, `E_STATE` | The database is locked, the disk is full, or it cannot be read or written. Fix the cause and `resume` |
 | `E_BACKPRESSURE` | 1000 runs are unfinished. Settle or cancel some |
 
+An earlier build cannot open a state directory that this one has upgraded; it answers `E_STATE_VERSION`. Back the directory up before upgrading if you may need to go back.
+
 Never delete or edit the database to clear an error: it is the only record of what was already dispatched.
 
 ## Retention
 
-`prune` removes succeeded, failed, stopped and cancelled runs that last changed more than `--keep-days` days ago (default 30). Unfinished runs and runs that need attention are never removed. A removed run forgets its `--key`, so keep runs for at least as long as a request may be repeated. Each run keeps at most 1000 events; the last one then says `events_truncated`.
+`prune` removes succeeded, failed, stopped and cancelled runs that last changed more than `--keep-days` days ago (default 30). Unfinished runs and runs that need attention are never removed. Old schedule records are removed with them. A removed run forgets its `--key`, so keep runs for at least as long as a request may be repeated. Each run keeps at most 1000 events; the last one then says `events_truncated`.

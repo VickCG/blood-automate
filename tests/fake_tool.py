@@ -39,7 +39,9 @@ def act(home, request, behaviour):
         os.kill(os.getppid(), signal.SIGKILL)
     if behaviour.get("flood"):
         flood(behaviour["flood"])
+    note(home, "spans.log", f"begin {request['action']} {time.monotonic()}")
     time.sleep(behaviour.get("sleep", 0))
+    note(home, "spans.log", f"end {request['action']} {time.monotonic()}")
     note(home, "finished.log", request["operation"])
 
 

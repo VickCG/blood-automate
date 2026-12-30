@@ -46,14 +46,6 @@ fn require_version(document: yaml.Doc, members: Map<str, yaml.NodeId>) fails { R
     }
 }
 
-fn parse_trigger(document: yaml.Doc, node: yaml.NodeId) -> Trigger fails { Refusal } {
-    let members = read_members(document, node, "trigger")?
-    require_keys(members, ["type"], "trigger")?
-    let kind = read_text(document, require_member(members, "type", "trigger")?, "trigger.type")?
-    if kind != "manual" { fail refusal("E_PLAN_TRIGGER", "trigger.type") }
-    .Manual
-}
-
 fn parse_steps(document: yaml.Doc, node: yaml.NodeId) -> Vec<Draft> fails { Refusal } {
     let items = read_items(document, node, "steps")?
     if items.len() == 0 || items.len() > MAX_STEPS {

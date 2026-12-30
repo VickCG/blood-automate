@@ -1,0 +1,96 @@
+namespace automate
+
+const MAX_LISTED_OCCURRENCES: u64 = 50
+
+pub struct TriggerRecord {
+    pub workflow_id: str
+    pub spec: str
+    pub next_ms: u64
+}
+
+pub struct Occurrence {
+    pub workflow_id: str
+    pub scheduled_ms: u64
+    pub disposition: str
+    pub run_id: str
+    pub revision: u64
+    pub missed: u64
+}
+
+fn find_trigger(mut db: bsqlite.Database, workflow_id: str)
+    -> Option<TriggerRecord> needs { std.sys.Fs } fails { bsqlite.Error, Refusal } {
+    let sql = "SELECT workflow_id, spec, next_ms FROM triggers WHERE workflow_id = ?1"
+    let rows = select_rows(mut db, sql, [text_value(workflow_id)])?
+    if rows.len() == 0 { return .None }
+    .Some(trigger_from(rows, 0)?)
+}
+
+fn trigger_from(rows: bsqlite.RowSet, row: u64) -> TriggerRecord fails { Refusal } {
+    TriggerRecord {
+        workflow_id: text_at(rows, row, 0)?, spec: text_at(rows, row, 1)?,
+        next_ms: number_at(rows, row, 2)?
+    }
+}
+
+fn save_trigger(mut db: bsqlite.Database, trigger: TriggerRecord)
+    needs { std.sys.Fs } fails { bsqlite.Error } {
+    let remove = "DELETE FROM triggers WHERE workflow_id = ?1"
+    let _ = execute(mut db, remove, [text_value(trigger.workflow_id)])?
+    let insert = "INSERT INTO triggers VALUES (?1, ?2, ?3)"
+    let _ = execute(mut db, insert, [
+        text_value(trigger.workflow_id), text_value(trigger.spec), int_value(trigger.next_ms)
+    ])?
+}
+
+fn record_occurrence(mut db: bsqlite.Database, occurrence: Occurrence, at_ms: u64)
+    needs { std.sys.Fs } fails { bsqlite.Error } {
+    let insert = "INSERT INTO occurrences VALUES (?1, ?2, ?3, ?4, ?5, ?6, 'UTC', ?7)"
+    let _ = execute(mut db, insert, [
+        text_value(occurrence.workflow_id), int_value(occurrence.scheduled_ms),
+        text_value(occurrence.disposition), text_value(occurrence.run_id),
+        int_value(occurrence.revision), int_value(occurrence.missed), int_value(at_ms)
+    ])?
+}
+
+fn count_workflow_runs(mut db: bsqlite.Database, workflow_id: str)
+    -> u64 needs { std.sys.Fs } fails { bsqlite.Error, Refusal } {
+    let sql = "SELECT count(*) FROM runs WHERE workflow_id = ?1 AND status IN ('running', 'waiting', 'cancelling', 'needs_attention')"
+    let rows = select_rows(mut db, sql, [text_value(workflow_id)])?
+    number_at(rows, 0, 0)?
+}
+
+fn list_triggers(mut db: bsqlite.Database)
+    -> Vec<TriggerRecord> needs { std.sys.Fs } fails { bsqlite.Error, Refusal } {
+    let rows = db.query("SELECT workflow_id, spec, next_ms FROM triggers ORDER BY workflow_id")?
+    let triggers: Vec<TriggerRecord> = Vec.new()
+    for row in 0..rows.len() {
+        triggers.push(trigger_from(rows, row)?)
+    }
+    move triggers
+}
+
+fn list_occurrences(mut db: bsqlite.Database)
+    -> Vec<Occurrence> needs { std.sys.Fs } fails { bsqlite.Error, Refusal } {
+    let sql = "SELECT workflow_id, scheduled_ms, disposition, run_id, revision, missed FROM occurrences ORDER BY scheduled_ms DESC, workflow_id LIMIT ?1"
+    let rows = select_rows(mut db, sql, [int_value(MAX_LISTED_OCCURRENCES)])?
+    let occurrences: Vec<Occurrence> = Vec.new()
+    for row in 0..rows.len() {
+        occurrences.push(occurrence_from(rows, row)?)
+    }
+    move occurrences
+}
+
+fn occurrence_from(rows: bsqlite.RowSet, row: u64) -> Occurrence fails { Refusal } {
+    Occurrence {
+        workflow_id: text_at(rows, row, 0)?, scheduled_ms: number_at(rows, row, 1)?,
+        disposition: text_at(rows, row, 2)?, run_id: text_at(rows, row, 3)?,
+        revision: number_at(rows, row, 4)?, missed: number_at(rows, row, 5)?
+    }
+}
+
+fn has_occurrence(mut db: bsqlite.Database, workflow_id: str, scheduled_ms: u64)
+    -> bool needs { std.sys.Fs } fails { bsqlite.Error, Refusal } {
+    let sql = "SELECT count(*) FROM occurrences WHERE workflow_id = ?1 AND scheduled_ms = ?2"
+    let rows = select_rows(mut db, sql, [text_value(workflow_id), int_value(scheduled_ms)])?
+    number_at(rows, 0, 0)? != 0
+}

@@ -8,6 +8,7 @@ pub struct RunContext {
     pub catalog: Map<str, Action>
     pub lease: Lease
     pub run_input: Map<str, Scalar>
+    pub scope: str
 }
 
 fn now_ms() -> u64 needs { std.sys.Clock } {
@@ -38,4 +39,14 @@ fn decode_outputs(records: Vec<StepRecord>) -> Vec<Map<str, Scalar>> fails { Ref
 fn decode_output(record: StepRecord) -> Map<str, Scalar> fails { Refusal } {
     if record.output == "" { return Map.new() }
     decode_values(record.output)?
+}
+
+fn step_connection(workflow: Workflow, catalog: Map<str, Action>, position: u64) -> str {
+    let .Some(action) = catalog.lookup(workflow.steps[position].action) else { return "default" }
+    action.connection.clone()
+}
+
+fn is_in_scope(context: RunContext, position: u64) -> bool {
+    if context.scope == "" { return true }
+    step_connection(context.workflow, context.catalog, position) == context.scope
 }

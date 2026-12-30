@@ -1,6 +1,6 @@
 # blood-automate
 
-Self-hosted workflow automation for small servers, in early development. The executable validates [workflow files](docs/workflows.md), [runs them and recovers](docs/running.md) after a crash, and calls external systems only through [registered programs](docs/actions.md). [Blood ETL](docs/blood-etl.md) is used through its public command line. [An application](docs/customer-actions.md) joins through the same programs. There is no scheduler yet: a run advances while `run` or `resume` is executing.
+Self-hosted workflow automation for small servers, in early development. The executable validates [workflow files](docs/workflows.md), [runs them and recovers](docs/running.md) after a crash, and calls external systems only through [registered programs](docs/actions.md). [Blood ETL](docs/blood-etl.md) is used through its public command line. [An application](docs/customer-actions.md) joins through the same programs. A [local scheduler](docs/scheduling.md) starts runs at fixed UTC intervals.
 
 ## Build
 

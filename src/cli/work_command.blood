@@ -1,0 +1,21 @@
+namespace automate
+
+fn work_on_run(arguments: Vec<str>) -> u8
+    needs {
+        std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Random, ProcessSignals, ActionGateway
+    }
+    fails { bsqlite.Error, Refusal, std.os.Errno, std.sys.IoError, std.Malformed } {
+    let options = parse_options(arguments, ["--state", "--actions", "--connection"])?
+    let run_id = single_operand(options)?
+    let scope = required_flag(options, "--connection")?
+    let catalog = load_catalog(options)?
+    let db = open_existing(options)?
+    defer bsqlite.Database.close(move db)
+
+    let plan = load_stored_plan(mut db, run_id, move catalog)?
+    let pace = Pace { wait_ms: 0, lease_ms: DEFAULT_LEASE_SECONDS * MS_PER_SECOND }
+    drive_target(mut db, move plan, Target {
+        run_id: run_id.clone(), pace: pace, is_resuming: false, scope: move scope
+    })?
+    EXIT_OK
+}

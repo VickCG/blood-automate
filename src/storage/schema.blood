@@ -1,6 +1,6 @@
 namespace automate
 
-const SCHEMA_VERSION: u64 = 1
+const SCHEMA_VERSION: u64 = 2
 
 fn run_tables() -> Vec<str> {
     [
@@ -18,5 +18,13 @@ fn step_tables() -> Vec<str> {
         "CREATE TABLE attempts (run_id TEXT NOT NULL, position INTEGER NOT NULL, attempt INTEGER NOT NULL, token INTEGER NOT NULL, started_ms INTEGER NOT NULL, ended_ms INTEGER NOT NULL, outcome TEXT NOT NULL, code TEXT NOT NULL, PRIMARY KEY (run_id, position, attempt))",
         "CREATE TABLE effects (effect_key TEXT PRIMARY KEY, run_id TEXT NOT NULL, position INTEGER NOT NULL, fingerprint TEXT NOT NULL, phase TEXT NOT NULL, handle TEXT NOT NULL, settled_ms INTEGER NOT NULL)",
         "CREATE TABLE events (run_id TEXT NOT NULL, sequence INTEGER NOT NULL, at_ms INTEGER NOT NULL, kind TEXT NOT NULL, step_id TEXT NOT NULL, code TEXT NOT NULL, PRIMARY KEY (run_id, sequence))"
+    ]
+}
+
+fn schedule_tables() -> Vec<str> {
+    [
+        "CREATE TABLE triggers (workflow_id TEXT PRIMARY KEY, spec TEXT NOT NULL, next_ms INTEGER NOT NULL)",
+        "CREATE TABLE occurrences (workflow_id TEXT NOT NULL, scheduled_ms INTEGER NOT NULL, disposition TEXT NOT NULL, run_id TEXT NOT NULL, revision INTEGER NOT NULL, missed INTEGER NOT NULL, timezone TEXT NOT NULL, recorded_ms INTEGER NOT NULL, PRIMARY KEY (workflow_id, scheduled_ms))",
+        "CREATE INDEX steps_status ON steps (status)"
     ]
 }
