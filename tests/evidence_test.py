@@ -28,7 +28,7 @@ class EvidenceTest(Scenario):
             "prepare_state": "unresolved", "decision": "approved", "readiness": "pass",
             "records": {}, "jobs": {}, "pages": [], "navigations": 0, "revision": 3,
             "publications": [], "notices": [], "calls": [], "kill_before": "",
-            "kill_after": ""})
+            "kill_after": "", "import_disposition": "published"})
 
     def application(self):
         return json.loads((self.home / "application.json").read_text())
@@ -68,6 +68,13 @@ class EvidenceTest(Scenario):
         self.assertEqual(["skipped", "skipped", "skipped", "succeeded"], self.status_of(
             body, "crawl", "decide", "reprocess", "import_clear"))
         self.assertEqual((0, ["delivery-p1"], 4, ["evidence.notify"]), self.effects())
+
+    def test_a_held_period_without_open_pairs_stays_visible(self):
+        self.change(prepare_state="clear", import_disposition="hold")
+        body = self.complete()
+        self.assertEqual(["succeeded", "succeeded", "skipped"], self.status_of(
+            body, "import_clear", "keep_held", "notify_clear"))
+        self.assertEqual((0, [], 3, ["evidence.escalate"]), self.effects())
 
     def test_a_persistent_conflict_stays_visible_after_one_pass(self):
         self.change(readiness="hold")

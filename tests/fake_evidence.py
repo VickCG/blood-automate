@@ -85,6 +85,8 @@ def reprocessed(state, request):
 
 
 def imported(state, request):
+    if state["import_disposition"] == "hold":
+        return {"disposition": "hold", "receipt": ""}
     state["revision"] += 1
     state["publications"].append(request["input"]["delivery"])
     return {"disposition": "published", "receipt": f"receipt-{state['revision']}"}

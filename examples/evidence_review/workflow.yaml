@@ -51,6 +51,12 @@ steps:
     input:
       delivery: {from: prepare, field: delivery}
       digest: {from: prepare, field: digest}
+  - id: keep_held
+    action: evidence.escalate
+    needs: [prepare, import_clear]
+    when: {step: import_clear, field: disposition, equals: hold}
+    input:
+      delivery: {from: prepare, field: delivery}
   - id: notify_resolved
     action: evidence.notify
     needs: [import_resolved]
