@@ -1,5 +1,6 @@
 """The scheduler: timers, downtime, overlap, limits and restarts. Usage: serve_test.py BINARY"""
 
+from pathlib import Path
 import sqlite3
 import sys
 import time
@@ -135,6 +136,27 @@ class QueueTest(ServeScenario):
         self.wait_for(lambda: self.peak("fake.slow") == 2)
         self.stop(process)
         self.assertEqual(2, self.peak("fake.slow"))
+
+
+    def test_repeated_timeouts_do_not_stop_the_other_connection(self):
+        self.lanes()
+        self.script("fake.slow", perform=[{"sleep": 60}], lookup=[ABSENT])
+        limits = {"timeout_seconds": 1, "max_attempts": 1}
+        self.configure(*[self.schedule(f"slow-{n}", [step("send", "fake.slow", **limits)])
+                         for n in range(3)],
+                       self.schedule("quick", [step("send", "fake.fast")]))
+        process = self.serve("--workers", "2")
+        self.wait_for(lambda: len(self.lines("calls.log")) >= 12, seconds=90)
+        self.stop(process)
+        left = [pid for pid in self.lines("pids.log") if Path(f"/proc/{pid}").exists()]
+        self.assertEqual([], left)
+        finished = sqlite3.connect(self.state / "state.db")
+        ended = dict(finished.execute(
+            "SELECT workflow_id = 'quick', count(*) FROM runs "
+            "WHERE status IN ('succeeded', 'failed') GROUP BY 1").fetchall())
+        finished.close()
+        self.assertGreaterEqual(ended.get(1, 0), 3)
+        self.assertGreaterEqual(ended.get(0, 0), 2)
 
 
 class PickUpTest(ServeScenario):

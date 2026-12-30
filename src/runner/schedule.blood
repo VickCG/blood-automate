@@ -129,3 +129,82 @@ fn create_scheduled_run(mut db: bsqlite.Database, entry: ScheduledWorkflow, due:
     })?
     find_run(mut db, due.run_id)?.revision
 }
+
+priv fn hourly_entry() -> ScheduledWorkflow {
+    let schedule = Schedule { every_seconds: 3600, offset_seconds: 0, max_lateness_seconds: 600 }
+    let step = Step {
+        id: "only", action: "local.record", needs: [], inputs: [], condition: .None,
+        timeout_seconds: 1, deadline_seconds: 1, max_attempts: 1
+    }
+    let catalog: Map<str, Action> = Map.new()
+    catalog.insert("local.record", local_record())
+    ScheduledWorkflow {
+        workflow: Workflow {
+            id: "hourly", trigger: .Interval(schedule), steps: [move step], order: [0]
+        },
+        catalog: move catalog, source: "synthetic", input: "{}", actions_path: "", next_ms: 0
+    }
+}
+
+priv fn records_at(mut db: bsqlite.Database, clock: Vec<u64>)
+    -> Vec<u64>
+    needs { std.sys.Fs, std.sys.Clock, std.sys.Random }
+    fails { bsqlite.Error, Refusal, std.os.Errno } {
+    let entry = hourly_entry()
+    let recorded: Vec<u64> = Vec.new()
+    for now in clock {
+        recorded.push(tick_workflow(mut db, entry, now)?.recorded)
+    }
+    move recorded
+}
+
+priv fn count_disposition(mut db: bsqlite.Database, disposition: str)
+    -> u64 needs { std.sys.Fs } fails { bsqlite.Error, Refusal } {
+    let sql = "SELECT count(*) FROM occurrences WHERE disposition = ?1"
+    let rows = select_rows(mut db, sql, [text_value(disposition)])?
+    number_at(rows, 0, 0)?
+}
+
+priv fn fill_queue(mut db: bsqlite.Database)
+    needs { std.sys.Fs } fails { bsqlite.Error } {
+    let insert = "INSERT INTO runs VALUES (?1, 'other', 1, ?1, '{}', '', '', 'waiting', 0, 1, 1, '', 0, 0, 0)"
+    db.transaction_immediate { mut tx =>
+        for number in 0..MAX_UNFINISHED_RUNS {
+            let _ = execute(mut tx, insert, [text_value("queued-$number")])?
+        }
+    }?
+}
+
+test "a clock that jumps cannot start an instant twice" {
+    provide { std.sys.Host } {
+        let scratch = std.r#test.TempDir.new()?
+        defer std.r#test.TempDir.close(move scratch)?
+        let db = open_state(scratch.join("state")?)?
+        defer bsqlite.Database.close(move db)
+
+        let hour: u64 = 3_600_000
+        let first = records_at(mut db, [10_000, hour, 2 * hour, 2 * hour, hour])?
+        assert first[0] == 0 && first[1] == 1 && first[2] == 1
+        assert first[3] == 0 && first[4] == 0
+        let _ = db.exec("UPDATE runs SET status = 'succeeded'")?
+
+        let later = records_at(mut db, [26 * hour + 100, 2 * hour, 26 * hour + 100])?
+        assert later[0] == 2 && later[1] == 0 && later[2] == 0
+        assert count_disposition(mut db, "started")? == 2
+        assert count_disposition(mut db, "skipped_overlap")? == 1
+        assert count_disposition(mut db, "missed")? == 1
+    }
+}
+
+test "a full queue refuses an instant and records it" {
+    provide { std.sys.Host } {
+        let scratch = std.r#test.TempDir.new()?
+        defer std.r#test.TempDir.close(move scratch)?
+        let db = open_state(scratch.join("state")?)?
+        defer bsqlite.Database.close(move db)
+
+        fill_queue(mut db)?
+        let recorded = records_at(mut db, [10_000, 3_600_000])?
+        assert recorded[1] == 1 && count_disposition(mut db, "refused")? == 1
+    }
+}
