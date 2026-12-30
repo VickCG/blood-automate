@@ -4,7 +4,7 @@ Self-hosted workflow automation for small servers, in early development. The exe
 
 ## Build
 
-Linux x86-64, [Blood 0.0.25](https://github.com/anomalyco/blood/releases/tag/v0.0.25) and Clang 16 or later. The executable needs only the C library at run time: no Python, Node, database server or container.
+Linux x86-64, [Blood 0.0.28](https://github.com/anomalyco/blood/releases/tag/v0.0.28) and Clang 16 or later. The executable needs only the C library at run time: no Python, Node, database server or container.
 
 ```sh
 blood pkg fetch
