@@ -68,7 +68,8 @@ fn new_session(move entries: Vec<ScheduledWorkflow>, flags: ServeFlags, limits: 
             program: own_program(), state_directory: flags.state_directory.clone(),
             workers: flags.workers, drain_ms: flags.drain_ms, limits: limits.clone()
         },
-        active: Map.new(), resting: Map.new(), plans: Map.new(), dispatched: 0, occurrences: 0
+        active: Map.new(), resting: Map.new(), plans: Map.new(), backlog: Vec.new(),
+        scanned_ms: 0, next_due_ms: 0, dispatched: 0, occurrences: 0
     }
 }
 

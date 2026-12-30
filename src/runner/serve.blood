@@ -1,7 +1,7 @@
 namespace automate
 
 const IDLE_PAUSE_NS: u64 = 500_000_000
-const BUSY_PAUSE_NS: u64 = 100_000_000
+const BUSY_PAUSE_NS: u64 = 10_000_000
 
 @derive(Copy)
 pub struct Served {
@@ -39,12 +39,22 @@ fn serve_runs(mut db: bsqlite.Database, mut session: Session)
 fn serve_once(mut db: bsqlite.Database, mut session: Session, mut pool: Vec<PoolWorker>)
     needs { std.sys.Fs, std.sys.Clock, std.sys.Process, std.sys.Random, PlanSource }
     fails { bsqlite.Error, Refusal, std.os.Errno } {
+    tick_due(mut db, mut session)?
+    record_finished(mut session, reap_workers(mut pool))
+    forget_rested(mut session)
+    if pool.len() < session.settings.workers { offer_runs(mut db, mut session, mut pool)? }
+}
+
+fn tick_due(mut db: bsqlite.Database, mut session: Session)
+    needs { std.sys.Fs, std.sys.Clock, std.sys.Random }
+    fails { bsqlite.Error, Refusal, std.os.Errno } {
+    if now_ms() < session.next_due_ms { return }
+    let earliest_ms = NEVER_DUE_MS
     for position in 0..session.entries.len() {
         let ticked = tick_workflow(mut db, session.entries[position], now_ms())?
         session.entries[position].next_ms = ticked.next_ms
         session.occurrences += ticked.recorded
+        if ticked.next_ms < earliest_ms { earliest_ms = ticked.next_ms }
     }
-    record_finished(mut session, reap_workers(mut pool))
-    forget_rested(mut session)
-    if pool.len() < session.settings.workers { offer_run(mut db, mut session, mut pool)? }
+    session.next_due_ms = earliest_ms
 }

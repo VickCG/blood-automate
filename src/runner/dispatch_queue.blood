@@ -4,6 +4,7 @@ const DEFAULT_CONNECTION_LIMIT: u64 = 1
 const REST_AFTER_FAILURE_MS: u64 = 30_000
 const REST_AFTER_SUCCESS_MS: u64 = 200
 const PUBLISH_ONLY: str = "-"
+const RESCAN_MS: u64 = 100
 
 pub struct ServeSettings {
     pub program: str
@@ -19,6 +20,9 @@ pub struct Session {
     pub active: Map<str, str>
     pub resting: Map<str, u64>
     pub plans: Map<str, Workflow>
+    pub backlog: Vec<str>
+    pub scanned_ms: u64
+    pub next_due_ms: u64
     pub dispatched: u64
     pub occurrences: u64
 }
@@ -90,18 +94,18 @@ fn unpublished_connection(records: Vec<StepRecord>, run: RunRecord) -> Option<st
     .Some(PUBLISH_ONLY)
 }
 
-fn plan_launch(mut db: bsqlite.Database, mut session: Session, run: RunRecord)
+fn plan_launch(mut db: bsqlite.Database, mut session: Session, run_id: str)
     -> Option<Launch>
     needs { std.sys.Fs, std.sys.Clock, PlanSource }
     fails { bsqlite.Error, Refusal } {
-    if session.active.contains(run.run_id) || session.resting.contains(run.run_id) {
-        return .None
-    }
+    if session.active.contains(run_id) || session.resting.contains(run_id) { return .None }
+    let found = find_unfinished_run(mut db, run_id)?
+    let .Some(run) = move found else { return .None }
     if is_driven_elsewhere(run) { return .None }
     let .Some(position) = find_entry(session.entries, run.workflow_id) else { return .None }
     remember_plan(mut db, mut session, run)?
-    let found = run_connection(mut db, session, run)?
-    let .Some(connection) = move found else { return .None }
+    let wanted = run_connection(mut db, session, run)?
+    let .Some(connection) = move wanted else { return .None }
     if is_connection_full(session, connection) { return .None }
     .Some(Launch {
         program: session.settings.program.clone(),
@@ -111,12 +115,20 @@ fn plan_launch(mut db: bsqlite.Database, mut session: Session, run: RunRecord)
     })
 }
 
-fn offer_run(mut db: bsqlite.Database, mut session: Session, mut pool: Vec<PoolWorker>)
+fn refill_backlog(mut db: bsqlite.Database, mut session: Session)
+    needs { std.sys.Fs, std.sys.Clock } fails { bsqlite.Error, Refusal } {
+    if session.backlog.len() > 0 || now_ms() < session.scanned_ms + RESCAN_MS { return }
+    session.backlog = list_due_run_ids(mut db, now_ms())?
+    session.scanned_ms = now_ms()
+}
+
+fn offer_runs(mut db: bsqlite.Database, mut session: Session, mut pool: Vec<PoolWorker>)
     needs { std.sys.Fs, std.sys.Clock, std.sys.Process, PlanSource }
     fails { bsqlite.Error, Refusal } {
-    for run in list_due_runs(mut db, now_ms())? {
-        if pool.len() >= session.settings.workers { return }
-        let planned = plan_launch(mut db, mut session, run)?
+    refill_backlog(mut db, mut session)?
+    while pool.len() < session.settings.workers && session.backlog.len() > 0 {
+        let run_id = session.backlog.pop() ?? ""
+        let planned = plan_launch(mut db, mut session, run_id)?
         let .Some(launch) = move planned else { continue }
         launch_run(mut session, mut pool, move launch)
     }

@@ -30,6 +30,8 @@ The files are read and checked when `serve` starts. A workflow, registry or inpu
 
 `serve` drives only the runs of the workflows it lists, including those started by hand with `run`.
 
+Every run that a timer starts gets the same input file. The instant is not passed to any step, so a job that needs its period in the input has to be started with `run` by whoever knows the period.
+
 ## Triggers
 
 ```yaml

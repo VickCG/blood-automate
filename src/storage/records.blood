@@ -94,13 +94,21 @@ fn count_unfinished(mut db: bsqlite.Database)
     read_number(mut db, sql)?
 }
 
-fn list_due_runs(mut db: bsqlite.Database, now_ms: u64)
-    -> Vec<RunRecord> needs { std.sys.Fs } fails { bsqlite.Error, Refusal } {
-    let sql = "SELECT $RUN_COLUMNS FROM runs WHERE status IN ('running', 'waiting', 'cancelling') AND (wake_ms <= ?1 OR run_id IN (SELECT run_id FROM steps WHERE status IN ('ready', 'running'))) ORDER BY updated_ms, created_ms"
+fn list_due_run_ids(mut db: bsqlite.Database, now_ms: u64)
+    -> Vec<str> needs { std.sys.Fs } fails { bsqlite.Error, Refusal } {
+    let sql = "SELECT run_id FROM runs WHERE status IN ('running', 'waiting', 'cancelling') AND (wake_ms <= ?1 OR run_id IN (SELECT run_id FROM steps WHERE status IN ('ready', 'running'))) ORDER BY updated_ms DESC, created_ms DESC"
     let rows = select_rows(mut db, sql, [int_value(now_ms)])?
-    let runs: Vec<RunRecord> = Vec.new()
+    let identifiers: Vec<str> = Vec.new()
     for row in 0..rows.len() {
-        runs.push(run_from(rows, row)?)
+        identifiers.push(text_at(rows, row, 0)?)
     }
-    move runs
+    move identifiers
+}
+
+fn find_unfinished_run(mut db: bsqlite.Database, run_id: str)
+    -> Option<RunRecord> needs { std.sys.Fs } fails { bsqlite.Error, Refusal } {
+    let sql = "SELECT $RUN_COLUMNS FROM runs WHERE run_id = ?1 AND status IN ('running', 'waiting', 'cancelling')"
+    let rows = select_rows(mut db, sql, [text_value(run_id)])?
+    if rows.len() == 0 { return .None }
+    .Some(run_from(rows, 0)?)
 }
