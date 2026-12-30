@@ -30,6 +30,23 @@ The application decides who may start a run and owns the schedule that starts it
 
 A run waits for a review until the step's `deadline_seconds`, at most seven days, and then stops. Call `resume` from a timer while runs are waiting.
 
+## Evidence before publication
+
+[This example](../examples/evidence_review/workflow.yaml) is tested against [a synthetic application](../tests/fake_evidence.py), including termination of the engine around the evidence step and after a publication. A workflow passes opaque handles only. The application resolves a batch to its tenant, sources and permissions from its own registration.
+
+| Action | Input | Output |
+| --- | --- | --- |
+| `evidence.prepare` | `source`, `period` | `state` `clear` or `unresolved`, `batch`, `delivery`, `digest` |
+| `evidence.crawl` (async) | `batch` | `disposition`, `results`, `recommendations_sha256` and counts |
+| `evidence.review` (async) | `results`, `digest` | `authorization` |
+| `evidence.reprocess` | `delivery`, `authorization` | `readiness` `pass` or `hold`, `delivery`, `digest` |
+| `evidence.import` | `delivery`, `digest` | `disposition` `published` or `hold`, `receipt` |
+| `evidence.escalate`, `evidence.notify` | `delivery` or `receipt` | `notice` |
+
+There is one re-evaluation. A delivery that is still held is escalated to a person and is neither imported nor announced as published. External reads are not exactly once: a process that stops before a capture is stored reads that page again. The application keeps the count of reads and of committed writes apart.
+
+The `blood_etl` connector still refuses version 2 jobs. An application that processes them does so behind `evidence.prepare` and `evidence.reprocess`, verifies the manifest and every part itself, and must not also register the same job with the connector.
+
 ## Moving one source
 
 Plan this with the application's owner. Nothing here has been run against a production system.

@@ -1,0 +1,97 @@
+version: 1
+actions:
+  - name: evidence.prepare
+    connector: tool
+    program: /opt/application/actions
+    mode: sync
+    lookup: true
+    connection: application
+    poll_seconds: 5
+    input:
+      source: string
+      period: string
+    output:
+      state: {type: string, values: [clear, unresolved]}
+      batch: string
+      delivery: string
+      digest: string
+  - name: evidence.crawl
+    connector: tool
+    program: /opt/application/actions
+    mode: async
+    lookup: true
+    connection: application
+    poll_seconds: 30
+    input:
+      batch: string
+    output:
+      disposition: {type: string, values: [complete, needs_decision]}
+      results: string
+      recommendations_sha256: string
+      cases: integer
+      suggest_same: integer
+      suggest_distinct: integer
+      human_review: integer
+      navigations: integer
+      cache_hits: integer
+  - name: evidence.review
+    connector: tool
+    program: /opt/application/actions
+    mode: async
+    lookup: true
+    connection: application
+    poll_seconds: 60
+    input:
+      results: string
+      digest: string
+    output:
+      authorization: string
+  - name: evidence.reprocess
+    connector: tool
+    program: /opt/application/actions
+    mode: sync
+    lookup: true
+    connection: application
+    poll_seconds: 5
+    input:
+      delivery: string
+      authorization: string
+    output:
+      readiness: {type: string, values: [pass, hold]}
+      delivery: string
+      digest: string
+  - name: evidence.import
+    connector: tool
+    program: /opt/application/actions
+    mode: sync
+    lookup: true
+    connection: application
+    poll_seconds: 5
+    input:
+      delivery: string
+      digest: string
+    output:
+      disposition: {type: string, values: [published, hold]}
+      receipt: string
+  - name: evidence.escalate
+    connector: tool
+    program: /opt/application/actions
+    mode: sync
+    lookup: true
+    connection: application
+    poll_seconds: 5
+    input:
+      delivery: string
+    output:
+      notice: string
+  - name: evidence.notify
+    connector: tool
+    program: /opt/application/actions
+    mode: sync
+    lookup: true
+    connection: application
+    poll_seconds: 5
+    input:
+      receipt: string
+    output:
+      notice: string
