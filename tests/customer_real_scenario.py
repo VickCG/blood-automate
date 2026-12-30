@@ -86,7 +86,8 @@ class RealCustomerScenario(CustomerScenario):
                  for entry in body["steps"]}
         state = self.customer()
         record = {"case": case, "run_id": run_id, "status": body["status"], "steps": steps,
-                  "delivery_sha256": self.digest_of(body), "revision": state["revision"],
+                  "delivery_sha256": self.digest_of(body),
+                  "initial_revision": FIRST_REVISION, "revision": state["revision"],
                   "receipts": [entry["receipt"] for entry in state["receipts"].values()],
                   "commits": state["commits"], "notices": len(state["notices"])}
         with open(target, "a") as output:
