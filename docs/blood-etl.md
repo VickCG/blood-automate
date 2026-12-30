@@ -49,3 +49,15 @@ An exit status of 0 or 3 is not a result by itself. The step succeeds only when 
 | Timeout, signal or crash | `bundle-status` is asked first. A published attempt is verified again; an interrupted one is resumed; a running one is waited for |
 
 Set the step's `timeout_seconds` above the longest expected run. The engine is started with an empty environment in the attempt directory, so it receives no credentials.
+
+## Overhead
+
+One delivery of 10,000 rows on Ubuntu 24.04, two virtual CPUs, median of ten runs ([probe](../experiments/delivery_overhead/run_probe.py), [raw result](../experiments/delivery_overhead/results.json), shared machine):
+
+| | Milliseconds | Peak resident memory, KiB |
+| --- | ---: | ---: |
+| `blood-etl bundle` alone | 247 | 11,392 |
+| Workflow that runs the delivery | 327 | 11,264 |
+| Workflow with one built-in step | 43 | 8,704 |
+
+The connector starts the engine three times (check, status, bundle) and commits the step. Peak memory is that of the largest single process; the automation process and the engine are resident at the same time.
