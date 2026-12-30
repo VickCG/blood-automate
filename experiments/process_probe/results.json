@@ -1,0 +1,47 @@
+{
+ "flood_stderr": {
+  "stream": "stderr",
+  "written_bytes": 314572800,
+  "lines": [
+   "result=exited signalled=false exit=code(0)",
+   "stdout_seen=5 stdout_kept=5",
+   "stderr_seen=314572800 stderr_kept=65536",
+   "VmHWM:\t    8992 kB"
+  ],
+  "seconds": 24.41,
+  "exit": 0
+ },
+ "flood_stdout": {
+  "stream": "stdout",
+  "written_bytes": 314572800,
+  "lines": [
+   "result=exited signalled=false exit=code(0)",
+   "stdout_seen=314572805 stdout_kept=65536",
+   "stderr_seen=0 stderr_kept=0",
+   "VmHWM:\t    2296 kB"
+  ],
+  "seconds": 20.22,
+  "exit": 0
+ },
+ "timeout_group_kill": {
+  "report": "result=exited signalled=true exit=signal(15)",
+  "leader_alive_after": false
+ },
+ "grandchild": {
+  "group_members_during": 2,
+  "group_members_after": 0
+ },
+ "ignores_first_signal": {
+  "lines": [
+   "result=killed signalled=true",
+   "stdout_seen=0 stdout_kept=0",
+   "stderr_seen=0 stderr_kept=0",
+   "VmHWM:\t    2220 kB"
+  ],
+  "seconds": 1.55,
+  "exit": 0
+ },
+ "parent_killed": {
+  "child_survives_parent_sigkill": true
+ }
+}

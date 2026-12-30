@@ -1,0 +1,134 @@
+{
+ "host": {
+  "machine": "x86_64",
+  "kernel": "6.8.0-155-generic",
+  "cpus": 2
+ },
+ "binary_bytes": 5552544,
+ "settings": {
+  "events": "0",
+  "version": "0",
+  "schema": "1",
+  "journal": "wal",
+  "synchronous": "2",
+  "integrity": "ok"
+ },
+ "kill_matrix": {
+  "syncs_in_5_commits": {
+   "fsync": 4,
+   "fdatasync": 5
+  },
+  "cases": [
+   {
+    "call": "fsync",
+    "count": 1,
+    "acknowledged": 0,
+    "durable": 0
+   },
+   {
+    "call": "fsync",
+    "count": 2,
+    "acknowledged": 5,
+    "durable": 5
+   },
+   {
+    "call": "fsync",
+    "count": 3,
+    "acknowledged": 5,
+    "durable": 5
+   },
+   {
+    "call": "fsync",
+    "count": 4,
+    "acknowledged": 5,
+    "durable": 5
+   },
+   {
+    "call": "fdatasync",
+    "count": 1,
+    "acknowledged": 0,
+    "durable": 1
+   },
+   {
+    "call": "fdatasync",
+    "count": 2,
+    "acknowledged": 1,
+    "durable": 2
+   },
+   {
+    "call": "fdatasync",
+    "count": 3,
+    "acknowledged": 2,
+    "durable": 3
+   },
+   {
+    "call": "fdatasync",
+    "count": 4,
+    "acknowledged": 3,
+    "durable": 4
+   },
+   {
+    "call": "fdatasync",
+    "count": 5,
+    "acknowledged": 4,
+    "durable": 5
+   }
+  ]
+ },
+ "busy": {
+  "no_timeout": "busy\nVmHWM:\t    6572 kB",
+  "reader_sees_events": "events=0",
+  "with_timeout": "acquired\nVmHWM:\t    6760 kB",
+  "waited_seconds": 3.0,
+  "holder_exit": 0
+ },
+ "dead_writer": {
+  "after_kill": "acquired\nVmHWM:\t    6616 kB",
+  "state": {
+   "events": "0",
+   "version": "0",
+   "schema": "1",
+   "journal": "wal",
+   "synchronous": "2",
+   "integrity": "ok"
+  }
+ },
+ "migration": {
+  "first": "migrated schema=2\nVmHWM:\t    7124 kB",
+  "second": "current schema=2\nVmHWM:\t    6784 kB",
+  "events_kept": "3",
+  "newer": "refused schema=9\nVmHWM:\t    6644 kB"
+ },
+ "interop": {
+  "system_sqlite": "3.45.1",
+  "rows": [
+   20,
+   20
+  ],
+  "integrity": "ok"
+ },
+ "measure": [
+  {
+   "commits": 1000,
+   "bsqlite_write_seconds": 12.946,
+   "bsqlite_peak_rss_kib": 7364,
+   "bsqlite_reopen_seconds": 0.023,
+   "bsqlite_reopen_peak_rss_kib": 6976,
+   "database_bytes": 32768,
+   "journal_write_seconds": 13.35,
+   "journal_peak_rss_kib": 2892,
+   "journal_bytes": 39893
+  },
+  {
+   "commits": 10000,
+   "bsqlite_write_seconds": 124.659,
+   "bsqlite_peak_rss_kib": 7952,
+   "bsqlite_reopen_seconds": 0.061,
+   "bsqlite_reopen_peak_rss_kib": 7464,
+   "database_bytes": 139264,
+   "journal_write_seconds": 82.513,
+   "journal_peak_rss_kib": 2820,
+   "journal_bytes": 408894
+  }
+ ]
+}

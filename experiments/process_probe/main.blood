@@ -1,0 +1,135 @@
+namespace process_probe
+
+const KEPT_BYTES: u64 = 65536
+const SLICE_NS: u64 = 50_000_000
+const SIGNAL_TERM: i32 = 15
+
+extern service ProcessSignals {
+    fn kill(pid: i32, signal: i32) -> i32 = "kill";
+}
+
+pub struct Capture {
+    pub kept: std.bytes.Bytes
+    pub seen: u64
+}
+
+fn say(line: str) needs { std.sys.Stdio } fails { std.sys.IoError } {
+    let writer = std.io.StdoutWriter.new()
+    writer.write_str(line)?
+    writer.write_str("\n")?
+    writer.finish()?
+}
+
+fn keep(mut capture: Capture, chunk: std.bytes.Bytes) {
+    capture.seen += chunk.len()
+    if capture.kept.len() >= KEPT_BYTES { return }
+    let room = std.num.min(KEPT_BYTES - capture.kept.len(), chunk.len())
+    capture.kept.push_bytes(chunk.view_of()[0u64..room])
+}
+
+fn drain_stdout(mut child: std.sys.IoChild, mut capture: Capture, wait_ns: u64) {
+    let chunk = std.bytes.Bytes.new()
+    try {
+        let _ = child.read_stdout_within(mut chunk, wait_ns)?
+    } catch {
+        _ => {}
+    }
+    keep(mut capture, chunk)
+}
+
+fn drain_stderr(mut child: std.sys.IoChild, mut capture: Capture, wait_ns: u64) {
+    let chunk = std.bytes.Bytes.new()
+    try {
+        let _ = child.read_stderr_within(mut chunk, wait_ns)?
+    } catch {
+        _ => {}
+    }
+    keep(mut capture, chunk)
+}
+
+fn signal_group(pid: u32, signal: i32) needs { ProcessSignals } {
+    let _ = ProcessSignals.kill(0i32 - pid.to_i64().to_i32(), signal)
+}
+
+fn start_child(arguments: Vec<str>)
+    -> std.sys.IoChild needs { std.sys.Process, std.sys.Stdio } fails { std.sys.IoError } {
+    let program = arguments[1].clone()
+    let rest = [arguments[index].clone() for index in 2..arguments.len()]
+    let command = std.sys.Command {
+        program: program, args: rest, cwd: "/", env: .Some([]),
+        stdout: .Capture, stderr: .Capture, timeout_ns: 0
+    }
+    let child = std.sys.spawn_io(command, std.sys.SpawnOptions.piped())?
+    errdefer std.sys.IoChild.abort(move child)
+    say("child=${child.pid()}")?
+    child
+}
+
+fn has_exited(mut child: std.sys.IoChild) -> bool {
+    try {
+        child.try_wait()? is .Some(_)
+    } catch {
+        _ => { false }
+    }
+}
+
+fn supervise(move child: std.sys.IoChild, limit_ms: u64)
+    needs { std.sys.Process, ProcessSignals, std.sys.Clock, std.sys.Stdio }
+    fails { std.sys.IoError } {
+    let out = Capture { kept: std.bytes.Bytes.new(), seen: 0 }
+    let errors = Capture { kept: std.bytes.Bytes.new(), seen: 0 }
+    let started = std.sys.Clock.now()
+    let signalled = false
+    while !has_exited(mut child) {
+        drain_stdout(mut child, mut out, SLICE_NS)
+        drain_stderr(mut child, mut errors, 0)
+        let elapsed_ms = (std.sys.Clock.now() - started) / 1_000_000
+        if !signalled && elapsed_ms > limit_ms {
+            signal_group(child.pid(), SIGNAL_TERM)
+            signalled = true
+        }
+        if elapsed_ms > limit_ms + 1000 { break }
+    }
+    report(move child, signalled)?
+    say("stdout_seen=${out.seen} stdout_kept=${out.kept.len()}")?
+    say("stderr_seen=${errors.seen} stderr_kept=${errors.kept.len()}")?
+}
+
+fn report(move child: std.sys.IoChild, signalled: bool)
+    needs { std.sys.Process, std.sys.Stdio } fails { std.sys.IoError } {
+    if !has_exited(mut child) {
+        child.abort()
+        say("result=killed signalled=$signalled")?
+        return
+    }
+    let exit = child.close_exit()?
+    say("result=exited signalled=$signalled exit=$exit")?
+}
+
+fn report_peak_memory() needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
+    let bytes = std.sys.Fs.read("/proc/self/status")?
+    let status = std.bytes.Bytes.new()
+    status.push_bytes(bytes.view_of())
+    let parsed = try status.to_str()
+    let .Ok(lines) = move parsed else { return }
+    for line in lines.lines() {
+        if line.starts_with("VmHWM:") { say(line.trim())? }
+    }
+}
+
+pub fn main() -> u8
+    needs { std.sys.Process, std.sys.Clock, std.sys.Stdio, std.sys.Env, std.sys.Fs } {
+    let arguments = std.os.args()
+    if arguments.len() < 2 { return 2 }
+    let limit_ms = std.num.parse_u64(arguments[0]) ?? 0
+    try {
+        let child = start_child(arguments)?
+        provide { ProcessSignals } {
+            supervise(move child, limit_ms)?
+        }
+        report_peak_memory()?
+        0
+    } catch {
+        std.sys.IoError => { 1 }
+    }
+}

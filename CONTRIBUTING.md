@@ -2,7 +2,7 @@
 
 Follow [AGENTS.md](AGENTS.md), the [style rules](.claude/rules/code-style.md), [layout](.claude/rules/project-structure.md) and [engineering guide](docs/engineering.md). CLAUDE.md imports the same instructions. Use English for shared artifacts.
 
-## Before bootstrap
+## Checks
 
 Run from the checkout root with Python 3.11 or later. Python is contributor tooling only.
 
@@ -14,18 +14,19 @@ python3 -m unittest discover -s scripts -p 'test_*.py'
 git diff --check
 ~~~
 
-Before Blood sources exist, the style and layer checks have no product code to scan. The unit tests exercise synthetic positive and negative examples.
+## Build and test
 
-## After bootstrap
-
-Target Linux x86-64, Blood 0.0.25 and Clang 16 or later. Verify the compiler pin in the manifest and CI. Run the checks above, fetch locked packages, lint, test, build the release and run affected integration suites. Report failures, skips, compatibility and remaining risks.
+Target Linux x86-64, Blood 0.0.25 and Clang 16 or later. Verify the compiler pin in the manifest and CI. Run the checks above, then:
 
 ~~~sh
 blood pkg fetch
 blood lint
 blood test
 blood build --release -o blood-automate
+python3 tests/cli_test.py ./blood-automate
 ~~~
+
+Integration tests start only processes of their own and write under a temporary directory. Report failures, skips, compatibility and remaining risks.
 
 ## Rule parity
 
@@ -40,7 +41,7 @@ The layer checker and its tests use the automate namespace. Missing manifests ar
 
 ## Change workflow
 
-Follow the [shared Git workflow](.claude/rules/git-workflow.md). Base short-lived branches on origin/main. Use Conventional Commits and open pull requests against main. Keep refactors separate from behavior changes. Use [the pull request template](.github/pull_request_template.md). The documentation check is available before bootstrap. Add the build job with the first Blood package.
+Follow the [shared Git workflow](.claude/rules/git-workflow.md). Base short-lived branches on origin/main. Use Conventional Commits and open pull requests against main. Keep refactors separate from behavior changes. Use [the pull request template](.github/pull_request_template.md). The `check` job runs the documentation, style and layer checks and the `build` job compiles and tests the package.
 
 ## Releases
 

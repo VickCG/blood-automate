@@ -1,8 +1,24 @@
 # blood-automate
 
-Planned self-hosted workflow automation for small servers. The first workflow will coordinate a customer import through the public Blood ETL interface. This repository currently contains contributor rules, checks and design documents. There is no executable yet.
+Self-hosted workflow automation for small servers, in early development. The first workflow will coordinate a customer import through the public Blood ETL interface. The executable currently answers `version` and `help`; it does not run workflows yet.
 
-Read [contributor instructions](AGENTS.md), [engineering decisions](docs/engineering.md) and [verification](CONTRIBUTING.md) before implementing a feature.
+## Build
+
+Linux x86-64, [Blood 0.0.25](https://github.com/anomalyco/blood/releases/tag/v0.0.25) and Clang 16 or later. The executable needs only the C library at run time: no Python, Node, database server or container.
+
+```sh
+blood pkg fetch
+blood build --release -o blood-automate
+./blood-automate version
+```
+
+| Platform | State |
+| --- | --- |
+| Linux x86-64, Ubuntu 24.04 | Built and tested |
+| Linux arm64 | Not built or tested |
+| macOS, Windows | Not supported. Recovery reads Linux process information |
+
+Read [contributor instructions](AGENTS.md), [engineering decisions](docs/engineering.md), [dependency survey](docs/dependencies.md) and [verification](CONTRIBUTING.md) before implementing a feature.
 
 ## Layout
 
