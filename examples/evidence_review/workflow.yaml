@@ -1,0 +1,65 @@
+version: 1
+id: evidence_review
+trigger:
+  type: manual
+steps:
+  - id: prepare
+    action: evidence.prepare
+    input:
+      source: {from: run, field: source}
+      period: {from: run, field: period}
+  - id: crawl
+    action: evidence.crawl
+    needs: [prepare]
+    when: {step: prepare, field: state, equals: unresolved}
+    input:
+      batch: {from: prepare, field: batch}
+    max_attempts: 3
+    timeout_seconds: 300
+    deadline_seconds: 3600
+  - id: decide
+    action: evidence.review
+    needs: [crawl]
+    when: {step: crawl, field: disposition, equals: needs_decision}
+    input:
+      results: {from: crawl, field: results}
+      digest: {from: crawl, field: recommendations_sha256}
+    deadline_seconds: 604800
+  - id: reprocess
+    action: evidence.reprocess
+    needs: [prepare, decide]
+    input:
+      delivery: {from: prepare, field: delivery}
+      authorization: {from: decide, field: authorization}
+  - id: import_resolved
+    action: evidence.import
+    needs: [reprocess]
+    when: {step: reprocess, field: readiness, equals: pass}
+    input:
+      delivery: {from: reprocess, field: delivery}
+      digest: {from: reprocess, field: digest}
+  - id: keep_visible
+    action: evidence.escalate
+    needs: [reprocess]
+    when: {step: reprocess, field: readiness, equals: hold}
+    input:
+      delivery: {from: reprocess, field: delivery}
+  - id: import_clear
+    action: evidence.import
+    needs: [prepare]
+    when: {step: prepare, field: state, equals: clear}
+    input:
+      delivery: {from: prepare, field: delivery}
+      digest: {from: prepare, field: digest}
+  - id: notify_resolved
+    action: evidence.notify
+    needs: [import_resolved]
+    when: {step: import_resolved, field: disposition, equals: published}
+    input:
+      receipt: {from: import_resolved, field: receipt}
+  - id: notify_clear
+    action: evidence.notify
+    needs: [import_clear]
+    when: {step: import_clear, field: disposition, equals: published}
+    input:
+      receipt: {from: import_clear, field: receipt}

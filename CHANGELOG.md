@@ -6,6 +6,7 @@ This project follows [Semantic Versioning](https://semver.org/). Nothing has bee
 
 ### Added
 
+- An [example](docs/customer-actions.md#evidence-before-publication) that collects evidence for unresolved records, waits for one authorized decision, evaluates once more and publishes at most once.
 - `blood-automate version` and `blood-automate help`.
 - `blood-automate validate`: strict [workflow files](docs/workflows.md) with typed references and a deterministic graph.
 - `run`, `inspect`, `resume`, `cancel` and `prune`: [durable runs](docs/running.md) with leases, bounded retries, asynchronous jobs and recovery that looks an interrupted request up before repeating it.
