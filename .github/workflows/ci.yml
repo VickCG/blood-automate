@@ -29,3 +29,4 @@ jobs:
       - run: blood test
       - run: blood build --release -o blood-automate
       - run: python3 tests/cli_test.py ./blood-automate
+      - run: python3 tests/validate_test.py ./blood-automate

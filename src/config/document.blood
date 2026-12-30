@@ -1,0 +1,82 @@
+namespace automate
+
+const MAX_YAML_DEPTH: u64 = 8
+const MAX_YAML_NODES: u64 = 8192
+
+fn load_document(content: str) -> yaml.Doc fails { Refusal } {
+    if content.len() > MAX_PLAN_BYTES { fail refusal("E_PLAN_SIZE", "document") }
+    let options = yaml.Options {
+        max_depth: MAX_YAML_DEPTH, max_nodes: MAX_YAML_NODES,
+        max_input_bytes: MAX_PLAN_BYTES, max_decoded_bytes: MAX_PLAN_BYTES,
+        allow_duplicate_keys: false, validate_aliases: true
+    }
+    let parsed = try yaml.Doc.parse_with(content, options)
+    let .Ok(document) = move parsed else { fail refusal("E_PLAN_SYNTAX", "document") }
+    if document.doc_count() != 1 { fail refusal("E_PLAN_SYNTAX", "document") }
+
+    let .Some(root) = document.root_id() else { fail refusal("E_PLAN_SYNTAX", "document") }
+    refuse_references(document, root)?
+    move document
+}
+
+fn refuse_references(document: yaml.Doc, node: yaml.NodeId) fails { Refusal } {
+    if document.tag(node) is .Some(_) || document.anchor(node) is .Some(_) {
+        fail refusal("E_PLAN_FEATURE", "tag or anchor")
+    }
+    let kind = document.kind(node)
+    if kind is .Scalar { return }
+    if !(kind is .Map) && !(kind is .Seq) { fail refusal("E_PLAN_FEATURE", "alias") }
+
+    let current = document.first_child(node)
+    while current is .Some(child) {
+        refuse_references(document, child)?
+        current = document.next_child(node, child)
+    }
+}
+
+fn read_members(document: yaml.Doc, node: yaml.NodeId, subject: str)
+    -> Map<str, yaml.NodeId> fails { Refusal } {
+    if !(document.kind(node) is .Map) { fail refusal("E_PLAN_TYPE", subject) }
+    let members: Map<str, yaml.NodeId> = Map.new()
+    let current = document.first_child(node)
+
+    while current is .Some(key) {
+        let .Some(name) = document.as_str(key) else { fail refusal("E_PLAN_KEY", subject) }
+        let .Some(value) = document.next_child(node, key) else {
+            fail refusal("E_PLAN_SYNTAX", subject)
+        }
+        if !is_valid_name(name) { fail refusal("E_PLAN_KEY", subject) }
+        if members.contains(name) { fail refusal("E_PLAN_DUPLICATE", subject) }
+        members.insert(name.clone(), value)
+        current = document.next_child(node, value)
+    }
+    move members
+}
+
+fn read_items(document: yaml.Doc, node: yaml.NodeId, subject: str)
+    -> Vec<yaml.NodeId> fails { Refusal } {
+    if !(document.kind(node) is .Seq) { fail refusal("E_PLAN_TYPE", subject) }
+    let items: Vec<yaml.NodeId> = Vec.new()
+    let current = document.first_child(node)
+
+    while current is .Some(child) {
+        items.push(child)
+        current = document.next_child(node, child)
+    }
+    move items
+}
+
+fn require_keys(members: Map<str, yaml.NodeId>, allowed: Vec<str>, subject: str)
+    fails { Refusal } {
+    for name in members.keys_view() {
+        if !allowed.contains(name) { fail refusal("E_PLAN_UNKNOWN_FIELD", "$subject.$name") }
+    }
+}
+
+fn require_member(members: Map<str, yaml.NodeId>, name: str, subject: str)
+    -> yaml.NodeId fails { Refusal } {
+    let .Some(node) = members.lookup(name) else {
+        fail refusal("E_PLAN_MISSING", "$subject.$name")
+    }
+    node
+}

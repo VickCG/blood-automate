@@ -1,0 +1,34 @@
+namespace automate
+
+@derive(std.Json)
+struct ValidationReport {
+    contract: u64
+    valid: bool
+    workflow: str
+    digest: str
+    order: Vec<str>
+}
+
+fn run_validate(path: str) -> u8 needs { std.sys.Fs, std.sys.Stdio } {
+    try {
+        let content = read_bounded_text(path, MAX_PLAN_BYTES)?
+        let workflow = parse_workflow(content, builtin_catalog())?
+        finish_with(describe_workflow(workflow, content), EXIT_OK)
+    } catch {
+        Refusal { code, subject } => report_refusal(refusal(code, subject), EXIT_USAGE),
+    }
+}
+
+fn describe_workflow(workflow: Workflow, content: str) -> str {
+    let order = [workflow.steps[position].id.clone() for position in workflow.order]
+    std.json.encode(ValidationReport {
+        contract: OUTPUT_CONTRACT, valid: true, workflow: workflow.id.clone(),
+        digest: digest_text(content), order: move order
+    })
+}
+
+fn builtin_catalog() -> Map<str, Action> {
+    let catalog: Map<str, Action> = Map.new()
+    catalog.insert("local.record", local_record())
+    move catalog
+}

@@ -1,0 +1,38 @@
+namespace automate
+
+pub struct ToolTarget {
+    pub program: str
+    pub arguments: Vec<str>
+}
+
+pub struct EtlTarget {
+    pub program: str
+    pub program_sha256: str
+    pub jobs_directory: str
+}
+
+pub enum Connector {
+    Local,
+    Tool(ToolTarget),
+    BloodEtl(EtlTarget),
+}
+
+pub struct Action {
+    pub name: str
+    pub connector: Connector
+    pub inputs: Vec<FieldSpec>
+    pub outputs: Vec<FieldSpec>
+    pub is_async: bool
+    pub can_lookup: bool
+    pub connection: str
+    pub poll_seconds: u64
+}
+
+fn local_record() -> Action {
+    let result = FieldSpec { name: "result", kind: .Any, allowed: [] }
+    let output = FieldSpec { name: "result", kind: .Any, allowed: [] }
+    Action {
+        name: "local.record", connector: .Local, inputs: [move result], outputs: [move output],
+        is_async: false, can_lookup: true, connection: "local", poll_seconds: 0
+    }
+}

@@ -1,0 +1,67 @@
+namespace automate
+
+const WORKFLOW_VERSION: u64 = 1
+
+pub struct Draft {
+    pub step: Step
+    pub needs: Vec<str>
+    pub references: Vec<Reference>
+    pub condition: Option<Predicate>
+}
+
+pub struct Reference {
+    pub name: str
+    pub from: str
+    pub field: str
+}
+
+pub struct Predicate {
+    pub step: str
+    pub field: str
+    pub equals: Scalar
+}
+
+fn parse_workflow(content: str, catalog: Map<str, Action>) -> Workflow fails { Refusal } {
+    let document = load_document(content)?
+    let .Some(root) = document.root_id() else { fail refusal("E_PLAN_SYNTAX", "document") }
+    let members = read_members(document, root, "workflow")?
+    require_keys(members, ["version", "id", "trigger", "steps"], "workflow")?
+    require_version(document, members)?
+
+    let id = read_name(document, require_member(members, "id", "workflow")?, "workflow.id")?
+    let trigger = parse_trigger(document, require_member(members, "trigger", "workflow")?)?
+    let drafts = parse_steps(document, require_member(members, "steps", "workflow")?)?
+    let graph = resolve_graph(drafts)?
+    let workflow = Workflow {
+        id: move id, trigger: move trigger, steps: graph.steps, order: graph.order
+    }
+    check_types(workflow, catalog)?
+    move workflow
+}
+
+fn require_version(document: yaml.Doc, members: Map<str, yaml.NodeId>) fails { Refusal } {
+    let node = require_member(members, "version", "workflow")?
+    if read_unsigned(document, node, "workflow.version")? != WORKFLOW_VERSION {
+        fail refusal("E_PLAN_VERSION", "workflow.version")
+    }
+}
+
+fn parse_trigger(document: yaml.Doc, node: yaml.NodeId) -> Trigger fails { Refusal } {
+    let members = read_members(document, node, "trigger")?
+    require_keys(members, ["type"], "trigger")?
+    let kind = read_text(document, require_member(members, "type", "trigger")?, "trigger.type")?
+    if kind != "manual" { fail refusal("E_PLAN_TRIGGER", "trigger.type") }
+    .Manual
+}
+
+fn parse_steps(document: yaml.Doc, node: yaml.NodeId) -> Vec<Draft> fails { Refusal } {
+    let items = read_items(document, node, "steps")?
+    if items.len() == 0 || items.len() > MAX_STEPS {
+        fail refusal("E_PLAN_LIMIT", "steps")
+    }
+    let drafts: Vec<Draft> = Vec.new()
+    for item in items {
+        drafts.push(parse_step(document, item)?)
+    }
+    move drafts
+}

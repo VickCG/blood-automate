@@ -1,0 +1,102 @@
+namespace automate
+
+fn parse_step(document: yaml.Doc, node: yaml.NodeId) -> Draft fails { Refusal } {
+    let members = read_members(document, node, "step")?
+    let allowed: Vec<str> = [
+        "id", "action", "needs", "when", "input",
+        "timeout_seconds", "deadline_seconds", "max_attempts"
+    ]
+    require_keys(members, allowed, "step")?
+    let id = read_name(document, require_member(members, "id", "step")?, "step.id")?
+    if id == "run" { fail refusal("E_PLAN_NAME", "step.id") }
+
+    let needs = parse_needs(document, members)?
+    let condition = parse_condition(document, members)?
+    let references = parse_references(document, members)?
+    let step = parse_budgets(document, members, id)?
+    Draft {
+        step: move step, needs: move needs, references: move references,
+        condition: move condition
+    }
+}
+
+fn parse_budgets(document: yaml.Doc, members: Map<str, yaml.NodeId>, move id: str)
+    -> Step fails { Refusal } {
+    let action_node = require_member(members, "action", "step")?
+    let action = read_name(document, action_node, "step.action")?
+    let timeout = read_bounded(members, document, Bound {
+        name: "timeout_seconds", fallback: DEFAULT_TIMEOUT_SECONDS, maximum: MAX_TIMEOUT_SECONDS
+    })?
+    let deadline = read_bounded(members, document, Bound {
+        name: "deadline_seconds", fallback: DEFAULT_DEADLINE_SECONDS,
+        maximum: MAX_DEADLINE_SECONDS
+    })?
+    let attempts = read_bounded(members, document, Bound {
+        name: "max_attempts", fallback: DEFAULT_ATTEMPTS, maximum: MAX_ATTEMPTS
+    })?
+    Step {
+        id: move id, action: move action, needs: [], inputs: [], condition: .None,
+        timeout_seconds: timeout, deadline_seconds: deadline, max_attempts: attempts
+    }
+}
+
+fn parse_needs(document: yaml.Doc, members: Map<str, yaml.NodeId>)
+    -> Vec<str> fails { Refusal } {
+    let needs: Vec<str> = Vec.new()
+    let .Some(node) = members.lookup("needs") else { return move needs }
+    let items = read_items(document, node, "step.needs")?
+    if items.len() > MAX_STEPS { fail refusal("E_PLAN_LIMIT", "step.needs") }
+
+    let seen: Set<str> = Set.new()
+    for item in items {
+        let name = read_name(document, item, "step.needs")?
+        if !seen.insert(name.clone()) { fail refusal("E_PLAN_DUPLICATE", "step.needs") }
+        needs.push(move name)
+    }
+    move needs
+}
+
+fn parse_references(document: yaml.Doc, members: Map<str, yaml.NodeId>)
+    -> Vec<Reference> fails { Refusal } {
+    let references: Vec<Reference> = Vec.new()
+    let .Some(node) = members.lookup("input") else { return move references }
+    let inputs = read_members(document, node, "step.input")?
+    if inputs.len() > MAX_FIELDS { fail refusal("E_PLAN_LIMIT", "step.input") }
+
+    for name in inputs.keys_view() {
+        let value = require_member(inputs, name, "step.input")?
+        references.push(parse_reference(document, value, name)?)
+    }
+    move references
+}
+
+fn parse_reference(document: yaml.Doc, node: yaml.NodeId, name: str)
+    -> Reference fails { Refusal } {
+    let members = read_members(document, node, "step.input")?
+    require_keys(members, ["from", "field"], "step.input")?
+    let from_node = require_member(members, "from", "step.input")?
+    let field_node = require_member(members, "field", "step.input")?
+    Reference {
+        name: name.clone(),
+        from: read_name(document, from_node, "step.input.from")?,
+        field: read_name(document, field_node, "step.input.field")?
+    }
+}
+
+fn parse_condition(document: yaml.Doc, members: Map<str, yaml.NodeId>)
+    -> Option<Predicate> fails { Refusal } {
+    let .Some(node) = members.lookup("when") else { return .None }
+    let condition = read_members(document, node, "step.when")?
+    require_keys(condition, ["step", "field", "equals"], "step.when")?
+    let step_node = require_member(condition, "step", "step.when")?
+    let field_node = require_member(condition, "field", "step.when")?
+    let equals_node = require_member(condition, "equals", "step.when")?
+    let equals = read_scalar(document, equals_node, "step.when.equals")?
+    if equals is .Null { fail refusal("E_PLAN_TYPE", "step.when.equals") }
+
+    .Some(Predicate {
+        step: read_name(document, step_node, "step.when.step")?,
+        field: read_name(document, field_node, "step.when.field")?,
+        equals: move equals
+    })
+}

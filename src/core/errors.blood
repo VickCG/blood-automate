@@ -1,0 +1,10 @@
+namespace automate
+
+pub struct Refusal {
+    pub code: str
+    pub subject: str
+}
+
+fn refusal(code: str, subject: str) -> Refusal {
+    Refusal { code: code.clone(), subject: subject.clone() }
+}

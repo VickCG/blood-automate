@@ -1,0 +1,25 @@
+namespace automate
+
+fn is_name_byte(byte: u8) -> bool {
+    if byte >= 'a' && byte <= 'z' { return true }
+    if byte >= 'A' && byte <= 'Z' { return true }
+    if byte >= '0' && byte <= '9' { return true }
+    byte == '_' || byte == '-' || byte == '.' || byte == ':'
+}
+
+fn is_valid_name(text: str) -> bool {
+    if text.len() == 0 || text.len() > MAX_NAME_BYTES { return false }
+    let first = text.byte(0)
+    if first == '_' || first == '-' || first == '.' || first == ':' { return false }
+
+    for position in 0..text.len() {
+        if !is_name_byte(text.byte(position)) { return false }
+    }
+    true
+}
+
+test "names allow dots and refuse separators at the start" {
+    assert is_valid_name("blood_etl.bundle") && is_valid_name("source-1")
+    assert !is_valid_name("") && !is_valid_name(".hidden") && !is_valid_name("a b")
+    assert !is_valid_name("a/b") && !is_valid_name("café")
+}

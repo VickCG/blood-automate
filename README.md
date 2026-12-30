@@ -1,6 +1,6 @@
 # blood-automate
 
-Self-hosted workflow automation for small servers, in early development. The first workflow will coordinate a customer import through the public Blood ETL interface. The executable currently answers `version` and `help`; it does not run workflows yet.
+Self-hosted workflow automation for small servers, in early development. The first workflow will coordinate a customer import through the public Blood ETL interface. The executable currently validates [workflow files](docs/workflows.md); it does not run them yet.
 
 ## Build
 

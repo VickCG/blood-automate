@@ -1,0 +1,118 @@
+namespace automate
+
+priv fn decode_values(text: str) -> Map<str, Scalar> fails { Refusal } {
+    if text.len() > MAX_RESULT_BYTES { fail refusal("E_RESULT_SIZE", "values") }
+    let parsed = try std.json.Value.parse(text)
+    let .Ok(document) = move parsed else { fail refusal("E_RESULT_SYNTAX", "values") }
+    values_from(move document)?
+}
+
+priv fn values_from(move document: std.json.Value) -> Map<str, Scalar> fails { Refusal } {
+    let .Object { keys, values } = move document else {
+        fail refusal("E_RESULT_SYNTAX", "values")
+    }
+    if keys.len() > MAX_FIELDS { fail refusal("E_RESULT_SIZE", "values") }
+    let decoded: Map<str, Scalar> = Map.new()
+
+    for position in 0..keys.len() {
+        if !is_valid_name(keys[position]) { fail refusal("E_RESULT_SYNTAX", "values") }
+        if decoded.contains(keys[position]) { fail refusal("E_RESULT_DUPLICATE", "values") }
+        decoded.insert(keys[position].clone(), scalar_from(values[position])?)
+    }
+    move decoded
+}
+
+priv fn scalar_from(value: std.json.Value) -> Scalar fails { Refusal } {
+    match value {
+        .Null => .Null,
+        .Bool { value: flag } => .Flag(flag),
+        .Str { value: text } => text_from(text)?,
+        .Number { .. } => number_from(value)?,
+        _ => { fail refusal("E_RESULT_TYPE", "values") },
+    }
+}
+
+priv fn text_from(text: str) -> Scalar fails { Refusal } {
+    if text.len() > MAX_TEXT_BYTES { fail refusal("E_RESULT_SIZE", "values") }
+    .Text(text.clone())
+}
+
+priv fn number_from(value: std.json.Value) -> Scalar fails { Refusal } {
+    let .Some(number) = value.as_i64() else { fail refusal("E_RESULT_TYPE", "values") }
+    .Number(number)
+}
+
+priv fn json_from(value: Scalar) -> std.json.Value {
+    match value {
+        .Null => .Null,
+        .Flag(flag) => .Bool { value: flag },
+        .Number(number) => std.json.Value.from_i64(number),
+        .Text(text) => .Str { value: text.clone() },
+    }
+}
+
+priv fn encode_values(values: Map<str, Scalar>) -> str {
+    let names = [name.clone() for name in values.keys_view()]
+    encode_in_order(values, names)
+}
+
+priv fn canonical_values(values: Map<str, Scalar>) -> str {
+    let names = [name.clone() for name in values.keys_view()]
+    names.sort()
+    encode_in_order(values, names)
+}
+
+priv fn encode_in_order(values: Map<str, Scalar>, ordered: Vec<str>) -> str {
+    let names: buf<str> = std.buf.new<str>()
+    let members: buf<std.json.Value> = std.buf.new<std.json.Value>()
+    for name in ordered {
+        names.push(name.clone())
+        members.push(json_from(values.lookup(name) ?? .Null))
+    }
+    std.json.encode(std.json.Value.Object { keys: move names, values: move members })
+}
+
+priv fn refuses(text: str, code: str) -> bool {
+    try {
+        let _ = decode_values(text)?
+        false
+    } catch {
+        Refusal { code: actual, subject: _ } => actual == code,
+    }
+}
+
+priv fn padded_object(bytes: u64) -> str {
+    let text = std.bytes.Bytes.new()
+    text.push_str("{}")
+    while text.len() < bytes { text.push_byte(' ') }
+    text.into_str_lossy()
+}
+
+test "values keep null, false, zero, empty and non-ASCII text apart" {
+    let source = r#"{"none":null,"flag":false,"zero":0,"empty":"","place":"Hà Nội"}"#
+    let decoded = decode_values(source)?
+    assert encode_values(decoded) == source
+    assert decoded.lookup("missing") is .None
+    assert canonical_values(decoded) != source
+}
+
+test "values refuse what a step result may not hold" {
+    assert refuses(r#"{"a":1,"a":2}"#, "E_RESULT_DUPLICATE")
+    assert refuses(r#"{"a":1.5}"#, "E_RESULT_TYPE")
+    assert refuses(r#"{"a":9223372036854775808}"#, "E_RESULT_TYPE")
+    assert refuses(r#"{"a":{"b":1}}"#, "E_RESULT_TYPE")
+    assert refuses(r#"{"a b":1}"#, "E_RESULT_SYNTAX")
+    assert refuses("[1]", "E_RESULT_SYNTAX")
+    assert refuses(r#"{"a":1} trailing"#, "E_RESULT_SYNTAX")
+}
+
+test "values are bounded before and after parsing" {
+    assert !refuses(padded_object(MAX_RESULT_BYTES), "E_RESULT_SIZE")
+    assert refuses(padded_object(MAX_RESULT_BYTES + 1), "E_RESULT_SIZE")
+
+    let long = std.bytes.Bytes.new()
+    long.push_str(r#"{"a":""#)
+    while long.len() < MAX_TEXT_BYTES + 7 { long.push_byte('x') }
+    long.push_str(r#""}"#)
+    assert refuses(long.into_str_lossy(), "E_RESULT_SIZE")
+}

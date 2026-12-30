@@ -1,0 +1,52 @@
+namespace automate
+
+pub struct Selection {
+    pub values: Map<str, Scalar>
+    pub missing: str
+}
+
+priv fn select_one(source: InputSource, run_input: Map<str, Scalar>, outputs: Vec<Map<str, Scalar>>)
+    -> Option<Scalar> {
+    match source {
+        .Run(field) => run_input.lookup(field),
+        .Output { step, field } => select_output(outputs, step, field),
+    }
+}
+
+priv fn select_output(outputs: Vec<Map<str, Scalar>>, step: u64, field: str) -> Option<Scalar> {
+    if step >= outputs.len() { return .None }
+    outputs[step].lookup(field)
+}
+
+priv fn select_inputs(step: Step, run_input: Map<str, Scalar>, outputs: Vec<Map<str, Scalar>>)
+    -> Selection {
+    let values: Map<str, Scalar> = Map.new()
+    for binding in step.inputs {
+        let selected = select_one(binding.source, run_input, outputs)
+        let .Some(value) = move selected else {
+            return Selection { values: move values, missing: binding.name.clone() }
+        }
+        values.insert(binding.name.clone(), move value)
+    }
+    Selection { values: move values, missing: "" }
+}
+
+priv fn sample_step(field: str) -> Step {
+    let binding = InputBinding { name: "result", source: .Output { step: 0, field: field.clone() } }
+    Step {
+        id: "next", action: "local.record", needs: [0], inputs: [move binding], condition: .None,
+        timeout_seconds: 1, deadline_seconds: 1, max_attempts: 1
+    }
+}
+
+test "selection passes a present null through and names a missing field" {
+    let first: Map<str, Scalar> = Map.new()
+    first.insert("value", Scalar.Null)
+    let outputs: Vec<Map<str, Scalar>> = [move first]
+    let run_input: Map<str, Scalar> = Map.new()
+
+    let present = select_inputs(sample_step("value"), run_input, outputs)
+    assert present.missing == "" && present.values.lookup("result") is .Some(.Null)
+    let absent = select_inputs(sample_step("other"), run_input, outputs)
+    assert absent.missing == "result" && absent.values.len() == 0
+}

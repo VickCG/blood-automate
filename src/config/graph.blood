@@ -1,0 +1,88 @@
+namespace automate
+
+pub struct Graph {
+    pub steps: Vec<Step>
+    pub order: Vec<u64>
+}
+
+fn resolve_graph(move drafts: Vec<Draft>) -> Graph fails { Refusal } {
+    let positions = index_steps(drafts)?
+    let steps: Vec<Step> = Vec.new()
+    let edges: u64 = 0
+
+    for draft in move drafts {
+        edges += draft.needs.len()
+        if edges > MAX_EDGES { fail refusal("E_PLAN_LIMIT", "steps.needs") }
+        steps.push(bind_step(move draft, positions)?)
+    }
+    let order = order_steps(steps)?
+    Graph { steps: move steps, order: move order }
+}
+
+fn index_steps(drafts: Vec<Draft>) -> Map<str, u64> fails { Refusal } {
+    let positions: Map<str, u64> = Map.new()
+    for draft in drafts {
+        if positions.contains(draft.step.id) {
+            fail refusal("E_PLAN_DUPLICATE", "steps.${draft.step.id}")
+        }
+        positions.insert(draft.step.id.clone(), positions.len())
+    }
+    move positions
+}
+
+fn bind_step(move draft: Draft, positions: Map<str, u64>) -> Step fails { Refusal } {
+    let Draft { step, needs, references, condition } = move draft
+    let subject = "steps.${step.id}"
+    let upstream: Map<str, u64> = Map.new()
+
+    for name in needs {
+        let .Some(position) = positions.lookup(name) else {
+            fail refusal("E_PLAN_DEPENDENCY", subject)
+        }
+        upstream.insert(name.clone(), position)
+        step.needs.push(position)
+    }
+    step.condition = bind_condition(condition, upstream, subject)?
+    step.inputs = bind_inputs(references, upstream, subject)?
+    move step
+}
+
+fn find_upstream(upstream: Map<str, u64>, name: str, subject: str) -> u64 fails { Refusal } {
+    let .Some(position) = upstream.lookup(name) else {
+        fail refusal("E_PLAN_REFERENCE", subject)
+    }
+    position
+}
+
+fn bind_condition(condition: Option<Predicate>, upstream: Map<str, u64>, subject: str)
+    -> Option<Condition> fails { Refusal } {
+    let .Some(predicate) = condition else { return .None }
+    .Some(Condition {
+        step: find_upstream(upstream, predicate.step, subject)?,
+        field: predicate.field.clone(),
+        equals: predicate.equals.clone()
+    })
+}
+
+fn bind_inputs(references: Vec<Reference>, upstream: Map<str, u64>, subject: str)
+    -> Vec<InputBinding> fails { Refusal } {
+    let inputs: Vec<InputBinding> = Vec.new()
+    for reference in references {
+        inputs.push(bind_input(reference, upstream, subject)?)
+    }
+    move inputs
+}
+
+fn bind_input(reference: Reference, upstream: Map<str, u64>, subject: str)
+    -> InputBinding fails { Refusal } {
+    if reference.from == "run" {
+        return InputBinding {
+            name: reference.name.clone(), source: .Run(reference.field.clone())
+        }
+    }
+    let step = find_upstream(upstream, reference.from, subject)?
+    InputBinding {
+        name: reference.name.clone(),
+        source: .Output { step: step, field: reference.field.clone() }
+    }
+}

@@ -24,6 +24,7 @@ blood lint
 blood test
 blood build --release -o blood-automate
 python3 tests/cli_test.py ./blood-automate
+python3 tests/validate_test.py ./blood-automate
 ~~~
 
 Integration tests start only processes of their own and write under a temporary directory. Report failures, skips, compatibility and remaining risks.

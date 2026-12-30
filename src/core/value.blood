@@ -1,0 +1,53 @@
+namespace automate
+
+@derive(std.Eq)
+pub enum Scalar {
+    Null,
+    Flag(bool),
+    Number(i64),
+    Text(str),
+}
+
+@derive(Copy, std.Eq, std.Show)
+pub enum FieldType {
+    Text,
+    Integer,
+    Boolean,
+    Any,
+}
+
+pub struct FieldSpec {
+    pub name: str
+    pub kind: FieldType
+    pub allowed: Vec<str>
+}
+
+fn has_type(value: Scalar, kind: FieldType) -> bool {
+    if value is .Null { return false }
+    match kind {
+        .Any => true,
+        .Text => value is .Text(_),
+        .Integer => value is .Number(_),
+        .Boolean => value is .Flag(_),
+    }
+}
+
+fn satisfies(value: Scalar, spec: FieldSpec) -> bool {
+    if !has_type(value, spec.kind) { return false }
+    if spec.allowed.len() == 0 { return true }
+    match value {
+        .Text(text) => spec.allowed.contains(text),
+        _ => false,
+    }
+}
+
+fn text_field(name: str, allowed: Vec<str>) -> FieldSpec {
+    FieldSpec { name: name.clone(), kind: .Text, allowed: allowed.clone() }
+}
+
+test "null, false, zero and empty text stay distinct" {
+    let empty = Scalar.Text("")
+    assert !(Scalar.Null == empty) && !(Scalar.Flag(false) == Scalar.Number(0))
+    assert !(Scalar.Number(0) == empty) && !has_type(Scalar.Null, .Any)
+    assert has_type(empty, .Text) && !has_type(Scalar.Number(0), .Boolean)
+}

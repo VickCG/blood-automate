@@ -1,0 +1,51 @@
+namespace automate
+
+fn read_scalar(document: yaml.Doc, node: yaml.NodeId, subject: str)
+    -> Scalar fails { Refusal } {
+    if !(document.kind(node) is .Scalar) { fail refusal("E_PLAN_TYPE", subject) }
+    if document.is_null(node) { return .Null }
+    if document.as_bool(node) is .Some(flag) { return .Flag(flag) }
+    if document.as_i64(node) is .Some(number) { return .Number(number) }
+    if document.as_f64(node) is .Some(_) { fail refusal("E_PLAN_TYPE", subject) }
+
+    let .Some(text) = document.as_str(node) else { fail refusal("E_PLAN_TYPE", subject) }
+    if text.len() > MAX_TEXT_BYTES { fail refusal("E_PLAN_SIZE", subject) }
+    .Text(text.clone())
+}
+
+fn read_text(document: yaml.Doc, node: yaml.NodeId, subject: str) -> str fails { Refusal } {
+    let value = read_scalar(document, node, subject)?
+    match move value {
+        .Text(text) => text,
+        _ => { fail refusal("E_PLAN_TYPE", subject) },
+    }
+}
+
+fn read_name(document: yaml.Doc, node: yaml.NodeId, subject: str) -> str fails { Refusal } {
+    let name = read_text(document, node, subject)?
+    if !is_valid_name(name) { fail refusal("E_PLAN_NAME", subject) }
+    name
+}
+
+fn read_unsigned(document: yaml.Doc, node: yaml.NodeId, subject: str)
+    -> u64 fails { Refusal } {
+    let value = read_scalar(document, node, subject)?
+    match move value {
+        .Number(number) if number >= 0 => number.to_u64(),
+        _ => { fail refusal("E_PLAN_TYPE", subject) },
+    }
+}
+
+fn read_bounded(members: Map<str, yaml.NodeId>, document: yaml.Doc, limit: Bound)
+    -> u64 fails { Refusal } {
+    let .Some(node) = members.lookup(limit.name) else { return limit.fallback }
+    let value = read_unsigned(document, node, limit.name)?
+    if value < 1 || value > limit.maximum { fail refusal("E_PLAN_LIMIT", limit.name) }
+    value
+}
+
+struct Bound {
+    name: str
+    fallback: u64
+    maximum: u64
+}

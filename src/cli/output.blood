@@ -1,0 +1,52 @@
+namespace automate
+
+const EXIT_OK: u8 = 0
+const EXIT_FAILURE: u8 = 1
+const EXIT_USAGE: u8 = 2
+const EXIT_ATTENTION: u8 = 3
+
+@derive(std.Json)
+struct RefusalReport {
+    contract: u64
+    code: str
+    subject: str
+}
+
+fn print_result(result: str) needs { std.sys.Stdio } fails { std.sys.IoError } {
+    let writer = std.io.StdoutWriter.new()
+    writer.write_str(result)?
+    writer.write_str("\n")?
+    writer.finish()?
+}
+
+fn finish_with(result: str, status: u8) -> u8 needs { std.sys.Stdio } {
+    try {
+        print_result(result)?
+        status
+    } catch {
+        std.sys.IoError => { EXIT_FAILURE }
+    }
+}
+
+fn report_refusal(refused: Refusal, status: u8) -> u8 needs { std.sys.Stdio } {
+    let shown = bounded_subject(refused.subject)
+    std.sys.Stdio.eprintln("${refused.code}: $shown")
+    let report = RefusalReport {
+        contract: OUTPUT_CONTRACT, code: refused.code.clone(), subject: move shown
+    }
+    finish_with(std.json.encode(report), status)
+}
+
+fn bounded_subject(subject: str) -> str {
+    let end = subject.floor_char_boundary(std.num.min(subject.len(), MAX_SUBJECT_BYTES))
+    subject[0u64..end].clone()
+}
+
+fn report_usage() -> u8 needs { std.sys.Stdio } {
+    std.sys.Stdio.eprintln("E_USAGE: unknown command or arguments")
+    std.sys.Stdio.eprintln(USAGE)
+    EXIT_USAGE
+}
+
+const MAX_SUBJECT_BYTES: u64 = 200
+const OUTPUT_CONTRACT: u64 = 1

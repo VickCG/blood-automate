@@ -1,0 +1,28 @@
+namespace automate
+
+fn read_bounded_text(path: str, limit: u64)
+    -> str needs { std.sys.Fs } fails { Refusal } {
+    let loaded = try read_bounded_bytes(path, limit)
+    let .Ok(bytes) = move loaded else { fail refusal("E_FILE", "file") }
+    if bytes.len() > limit { fail refusal("E_PLAN_SIZE", "file") }
+
+    let text = try bytes.to_str()
+    let .Ok(content) = move text else { fail refusal("E_PLAN_ENCODING", "file") }
+    content
+}
+
+fn read_bounded_bytes(path: str, limit: u64)
+    -> std.bytes.Bytes needs { std.sys.Fs } fails { std.sys.IoError } {
+    let file = std.sys.Fs.open(path, .ReadNonBlockNoFollow)?
+    defer std.sys.Fs.close_quiet(move file)
+    let content = std.bytes.Bytes.new()
+    let chunk = std.bytes.Bytes.new()
+
+    while content.len() <= limit {
+        let count = std.sys.Fs.read_at(file, content.len(), limit + 1 - content.len(), mut chunk)?
+        if count == 0 { break }
+        content.push_bytes(chunk.view_of())
+        chunk.clear()
+    }
+    move content
+}
